@@ -91,6 +91,7 @@ const defaultImage = md.renderer.rules.image!;
 md.renderer.rules.image = (tokens, idx, options, env: MarkdownEnv, self) => {
   const token = tokens[idx];
   const src = token.attrGet("src") || "";
+  if (src) token.attrSet("data-orig", src);
   if (src && !/^(https?:|data:)/.test(src)) {
     const abs = resolveImagePath(src, env.fileDir);
     if (abs) {
@@ -114,19 +115,24 @@ export function renderMarkdown(content: string, fileDir?: string): string {
 export interface EnhanceOptions {
   taskLines?: TaskLine[];
   onTaskToggle?: (line: number, checked: boolean) => void;
+  onToast?: (msg: string) => void;
 }
 
 // 渲染后处理：任务列表 checkbox + mermaid + 图片兜底
 export async function enhanceRendered(root: HTMLElement, theme: "light" | "dark", opts?: EnhanceOptions) {
   enhanceTaskLists(root, opts);
   enhanceImages(root);
+  enhanceCodeBlocks(root, opts);
   await renderMermaid(root, theme);
 }
 
 function enhanceTaskLists(root: HTMLElement, opts?: EnhanceOptions) {
   let taskIndex = 0;
   root.querySelectorAll("li").forEach((li) => {
-    const textNode = Array.from(li.childNodes).find(
+    // 松散列表（项间有空行）会渲染成 <li><p>[ ] xxx</p></li>，需取直接子元素 p
+    const container =
+      (Array.from(li.children).find((el) => el.tagName === "P") as HTMLElement | null) ?? li;
+    const textNode = Array.from(container.childNodes).find(
       (n) => n.nodeType === Node.TEXT_NODE
     ) as Text | undefined;
     if (!textNode) return;
@@ -150,7 +156,14 @@ function enhanceTaskLists(root: HTMLElement, opts?: EnhanceOptions) {
     } else {
       input.disabled = true;
     }
-    li.insertBefore(input, li.firstChild);
+    container.insertBefore(input, container.firstChild);
+    // 已完成项：文本划线置灰
+    if (input.checked) {
+      const span = document.createElement("span");
+      span.className = "task-done";
+      textNode.replaceWith(span);
+      span.appendChild(textNode);
+    }
     taskIndex++;
   });
 }
@@ -166,6 +179,69 @@ function enhanceImages(root: HTMLElement) {
       span.textContent = `🖼 图片加载失败：${label}`;
       img.replaceWith(span);
     });
+    img.addEventListener("click", () => {
+      openLightbox(img.currentSrc || img.src, img.alt);
+    });
+  });
+}
+
+let lightboxEl: HTMLDivElement | null = null;
+let lightboxEsc: ((e: KeyboardEvent) => void) | null = null;
+
+function closeLightbox() {
+  if (lightboxEl) {
+    lightboxEl.remove();
+    lightboxEl = null;
+  }
+  if (lightboxEsc) {
+    document.removeEventListener("keydown", lightboxEsc);
+    lightboxEsc = null;
+  }
+}
+
+function openLightbox(src: string, alt?: string) {
+  closeLightbox();
+  const overlay = document.createElement("div");
+  overlay.className = "md-lightbox";
+  const img = document.createElement("img");
+  img.src = src;
+  img.alt = alt ?? "";
+  overlay.appendChild(img);
+  if (alt) {
+    const cap = document.createElement("div");
+    cap.className = "md-lightbox-cap";
+    cap.textContent = alt;
+    overlay.appendChild(cap);
+  }
+  overlay.addEventListener("click", closeLightbox);
+  const onEsc = (e: KeyboardEvent) => {
+    if (e.key === "Escape") closeLightbox();
+  };
+  document.addEventListener("keydown", onEsc);
+  lightboxEsc = onEsc;
+  document.body.appendChild(overlay);
+  lightboxEl = overlay;
+}
+
+// 代码块：悬停显示一键复制
+function enhanceCodeBlocks(root: HTMLElement, opts?: EnhanceOptions) {
+  root.querySelectorAll("pre").forEach((pre) => {
+    if (pre.classList.contains("mermaid-error")) return;
+    if (pre.querySelector(".code-copy")) return;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "code-copy";
+    btn.textContent = "复制";
+    btn.setAttribute("aria-label", "复制代码");
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const code = (pre.querySelector("code") as HTMLElement | null)?.innerText ?? pre.innerText;
+      navigator.clipboard.writeText(code);
+      btn.textContent = "已复制";
+      opts?.onToast?.("已复制代码");
+      window.setTimeout(() => (btn.textContent = "复制"), 1200);
+    });
+    pre.appendChild(btn);
   });
 }
 

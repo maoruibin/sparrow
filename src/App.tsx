@@ -7,7 +7,7 @@ import { api } from "./lib/tauri";
 import { renderMarkdown, enhanceRendered, scanTaskLines } from "./lib/markdown";
 import markdownCss from "./styles/markdown.css?raw";
 import Sidebar from "./components/Sidebar";
-import ContextMenu from "./components/ContextMenu";
+import ContextMenu, { type MenuItem } from "./components/ContextMenu";
 import MarkdownEditor from "./components/MarkdownEditor";
 import "./App.css";
 
@@ -17,6 +17,7 @@ type Theme = "system" | "light" | "dark";
 interface MenuState {
   x: number;
   y: number;
+  extraItems?: MenuItem[];
 }
 
 function ext(path: string): string {
@@ -39,6 +40,9 @@ export default function App() {
   const [dragOver, setDragOver] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
+
+  const contentScrollRef = useRef<HTMLDivElement>(null);
+  const renderedPathRef = useRef<string | null>(null);
 
   const mdRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef(content);
@@ -224,19 +228,34 @@ export default function App() {
     });
   }, []);
 
-  // 渲染阅读模式
+  // 渲染阅读模式（同文档重渲染时保持滚动位置，如勾选任务列表后）
   useEffect(() => {
     if (mode !== "read") return;
     const path = currentPathRef.current;
     const fileDir = path ? path.substring(0, path.lastIndexOf("/")) : undefined;
+    const scrollEl = contentScrollRef.current;
+    const prevTop = scrollEl?.scrollTop ?? 0;
+    const sameDoc = renderedPathRef.current === path;
+    renderedPathRef.current = path;
     const rendered = renderMarkdown(content, fileDir);
     setHtml(rendered);
+    if (sameDoc && scrollEl) {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          scrollEl.scrollTop = prevTop;
+        });
+      });
+    }
   }, [content, mode]);
 
   // 渲染后处理：任务列表 + mermaid
   useEffect(() => {
     if (mode !== "read" || !mdRef.current) return;
-    enhanceRendered(mdRef.current, resolvedTheme, { taskLines, onTaskToggle: toggleTask });
+    enhanceRendered(mdRef.current, resolvedTheme, {
+      taskLines,
+      onTaskToggle: toggleTask,
+      onToast: showToast,
+    });
   }, [html, mode, resolvedTheme, taskLines, toggleTask]);
 
   // 拖拽
@@ -299,11 +318,37 @@ export default function App() {
     return cjk + words;
   }, [content]);
 
-  // 右键菜单（页面菜单）
+  // 右键菜单（页面菜单）：按上下文增强（代码块 / 图片）
   const handleContextMenu = (e: React.MouseEvent) => {
-    if (!currentPath) return;
+    if (!currentPath || mode !== "read") return;
     e.preventDefault();
-    setMenu({ x: e.clientX, y: e.clientY });
+    const target = e.target as HTMLElement;
+    const extra: MenuItem[] = [];
+    const codeEl = target.closest("pre code") as HTMLElement | null;
+    if (codeEl) {
+      extra.push({
+        label: "复制代码块内容",
+        onClick: () => {
+          navigator.clipboard.writeText(codeEl.innerText);
+          showToast("已复制代码");
+        },
+      });
+    }
+    const imgEl = target.closest("img") as HTMLImageElement | null;
+    if (imgEl) {
+      extra.push({
+        label: "复制图片地址",
+        onClick: () => {
+          const src = imgEl.dataset.orig || imgEl.currentSrc || imgEl.src;
+          navigator.clipboard.writeText(src);
+          showToast("已复制图片地址");
+        },
+      });
+    }
+    if (extra.length > 0) {
+      extra.push({ label: "separator", separator: true, onClick: () => {} });
+    }
+    setMenu({ x: e.clientX, y: e.clientY, extraItems: extra });
   };
 
   const buildStyledHtml = (inner: string) =>
@@ -340,6 +385,16 @@ export default function App() {
     return div.innerText;
   };
 
+  const copySelectionPlain = async () => {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed) {
+      showToast("请先选中内容");
+      return;
+    }
+    await navigator.clipboard.writeText(sel.toString());
+    showToast("已复制选中文本");
+  };
+
   const copySource = async () => {
     await navigator.clipboard.writeText(contentRef.current);
     showToast("已复制 Markdown 源码");
@@ -356,6 +411,7 @@ export default function App() {
     { label: "复制 Markdown 源码", onClick: copySource },
     { label: "复制纯文本", onClick: copyPlain },
     { label: "复制选中内容（带样式）", onClick: copySelectionHtml },
+    { label: "复制选中内容（纯文本）", onClick: copySelectionPlain },
     { label: "复制全文 HTML（带样式）", onClick: () => copyHtml(html, extractPlainText(html)) },
     { label: "separator", separator: true, onClick: () => {} },
     { label: "切换阅读 / 编辑", kbd: "⌘E", onClick: () => setMode((m) => (m === "read" ? "edit" : "read")) },
@@ -422,7 +478,7 @@ export default function App() {
 
           {currentPath ? (
             mode === "read" ? (
-              <div className="content-scroll">
+              <div className="content-scroll" ref={contentScrollRef}>
                 <div className={`md-container markdown-body${resolvedTheme === "dark" ? " dark" : ""}`} ref={mdRef} dangerouslySetInnerHTML={{ __html: html }} />
               </div>
             ) : (
@@ -448,7 +504,12 @@ export default function App() {
       </div>
 
       {menu && (
-        <ContextMenu x={menu.x} y={menu.y} items={menuItems} onClose={() => setMenu(null)} />
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          items={[...(menu.extraItems ?? []), ...menuItems]}
+          onClose={() => setMenu(null)}
+        />
       )}
 
       {toast && <div className="toast">{toast}</div>}
