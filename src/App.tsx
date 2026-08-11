@@ -4,7 +4,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import type { FileEntry, Settings } from "./types";
 import { api } from "./lib/tauri";
-import { renderMarkdown, enhanceRendered } from "./lib/markdown";
+import { renderMarkdown, enhanceRendered, scanTaskLines } from "./lib/markdown";
+import markdownCss from "./styles/markdown.css?raw";
 import Sidebar from "./components/Sidebar";
 import ContextMenu from "./components/ContextMenu";
 import MarkdownEditor from "./components/MarkdownEditor";
@@ -36,6 +37,8 @@ export default function App() {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<number | null>(null);
 
   const mdRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef(content);
@@ -87,6 +90,12 @@ export default function App() {
     },
     [settings.recentFiles, saveSettings]
   );
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 1800);
+  }, []);
 
   const openFile = useCallback(
     async (path: string) => {
@@ -193,6 +202,28 @@ export default function App() {
     }
   }, [root, refreshTree, addRecent]);
 
+  const taskLines = useMemo(() => scanTaskLines(content), [content]);
+
+  // 任务列表勾选：改写源文件对应行并自动保存
+  const toggleTask = useCallback((line: number, checked: boolean) => {
+    setContent((prev) => {
+      const lines = prev.split("\n");
+      const target = lines[line];
+      if (target === undefined) return prev;
+      const nextLine = target.replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[[ xX]\]/, `$1[${checked ? "x" : " "}]`);
+      if (nextLine === target) return prev;
+      lines[line] = nextLine;
+      const next = lines.join("\n");
+      const path = currentPathRef.current;
+      if (path) {
+        api.writeTextFile(path, next).then(() => setDirty(false)).catch(() => setDirty(true));
+      } else {
+        setDirty(true);
+      }
+      return next;
+    });
+  }, []);
+
   // 渲染阅读模式
   useEffect(() => {
     if (mode !== "read") return;
@@ -205,8 +236,8 @@ export default function App() {
   // 渲染后处理：任务列表 + mermaid
   useEffect(() => {
     if (mode !== "read" || !mdRef.current) return;
-    enhanceRendered(mdRef.current, resolvedTheme);
-  }, [html, mode, resolvedTheme]);
+    enhanceRendered(mdRef.current, resolvedTheme, { taskLines, onTaskToggle: toggleTask });
+  }, [html, mode, resolvedTheme, taskLines, toggleTask]);
 
   // 拖拽
   useEffect(() => {
@@ -275,27 +306,32 @@ export default function App() {
     setMenu({ x: e.clientX, y: e.clientY });
   };
 
-  const copySource = async () => {
-    await navigator.clipboard.writeText(contentRef.current);
-  };
+  const buildStyledHtml = (inner: string) =>
+    `<div class="markdown-body${resolvedTheme === "dark" ? " dark" : ""}" style="max-width:760px;margin:0 auto;padding:24px 28px">${inner}<style>${markdownCss}</style></div>`;
 
-  const copyPlain = async () => {
-    const div = document.createElement("div");
-    div.innerHTML = html;
-    await navigator.clipboard.writeText(div.innerText);
-  };
-
-  const copyHtml = async () => {
+  const copyHtml = async (inner: string, plain: string) => {
     try {
       await navigator.clipboard.write([
         new ClipboardItem({
-          "text/html": new Blob([html], { type: "text/html" }),
-          "text/plain": new Blob([extractPlainText(html)], { type: "text/plain" }),
+          "text/html": new Blob([buildStyledHtml(inner)], { type: "text/html" }),
+          "text/plain": new Blob([plain], { type: "text/plain" }),
         }),
       ]);
     } catch (e) {
-      console.error("复制 HTML 失败", e);
+      await navigator.clipboard.writeText(plain);
     }
+  };
+
+  const copySelectionHtml = async () => {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed) {
+      showToast("请先选中内容");
+      return;
+    }
+    const holder = document.createElement("div");
+    holder.appendChild(sel.getRangeAt(0).cloneContents());
+    await copyHtml(holder.innerHTML, sel.toString());
+    showToast("已复制选中内容");
   };
 
   const extractPlainText = (h: string) => {
@@ -304,10 +340,23 @@ export default function App() {
     return div.innerText;
   };
 
+  const copySource = async () => {
+    await navigator.clipboard.writeText(contentRef.current);
+    showToast("已复制 Markdown 源码");
+  };
+
+  const copyPlain = async () => {
+    const div = document.createElement("div");
+    div.innerHTML = html;
+    await navigator.clipboard.writeText(div.innerText);
+    showToast("已复制纯文本");
+  };
+
   const menuItems = [
-    { label: "复制 Markdown 源码", kbd: "⌘C", onClick: copySource },
+    { label: "复制 Markdown 源码", onClick: copySource },
     { label: "复制纯文本", onClick: copyPlain },
-    { label: "复制 HTML（带样式）", onClick: copyHtml },
+    { label: "复制选中内容（带样式）", onClick: copySelectionHtml },
+    { label: "复制全文 HTML（带样式）", onClick: () => copyHtml(html, extractPlainText(html)) },
     { label: "separator", separator: true, onClick: () => {} },
     { label: "切换阅读 / 编辑", kbd: "⌘E", onClick: () => setMode((m) => (m === "read" ? "edit" : "read")) },
     { label: "在 Finder 中显示", onClick: () => revealInFinder(currentPath) },
@@ -401,6 +450,8 @@ export default function App() {
       {menu && (
         <ContextMenu x={menu.x} y={menu.y} items={menuItems} onClose={() => setMenu(null)} />
       )}
+
+      {toast && <div className="toast">{toast}</div>}
 
       {showSettings && (
         <SettingsPanel

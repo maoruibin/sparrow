@@ -10,6 +10,7 @@
   --md-border: #e5e7eb;
   --md-accent: #2563eb;
   --md-code-bg: #f3f4f6;
+  --md-code-label-bg: rgba(0, 0, 0, 0.035);
   --md-code-fg: #24292f;
   --md-quote-bg: #f8fafc;
   --md-quote-border: #cbd5e1;
@@ -27,6 +28,8 @@
   line-height: 1.8;
   word-wrap: break-word;
   letter-spacing: 0.01em;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 .markdown-body.dark {
@@ -37,6 +40,7 @@
   --md-border: #2d333b;
   --md-accent: #58a6ff;
   --md-code-bg: #161b22;
+  --md-code-label-bg: rgba(255, 255, 255, 0.045);
   --md-code-fg: #e6edf3;
   --md-quote-bg: #161b22;
   --md-quote-border: #30363d;
@@ -118,6 +122,10 @@
   margin: 0.25em 0;
 }
 
+.markdown-body li::marker {
+  color: var(--md-fg-faint);
+}
+
 .markdown-body li > ul,
 .markdown-body li > ol {
   margin-bottom: 0.2em;
@@ -138,7 +146,7 @@
   border-radius: 4px;
   margin-right: 0.55em;
   vertical-align: -2px;
-  cursor: default;
+  cursor: pointer;
   background: var(--md-bg);
   transition: all 0.15s ease;
 }
@@ -160,6 +168,24 @@
 }
 
 /* 行内代码 */
+.markdown-body kbd {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.85em;
+  background: var(--md-code-bg);
+  border: 1px solid var(--md-border);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  padding: 0.12em 0.45em;
+  color: var(--md-fg);
+}
+
+.markdown-body mark {
+  background: rgba(255, 196, 0, 0.28);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 0.15em;
+}
+
 .markdown-body code {
   font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.88em;
@@ -190,6 +216,31 @@
   font-size: inherit;
   line-height: inherit;
   overflow-x: auto;
+}
+
+/* 代码块语言标签 */
+.markdown-body pre[data-lang] {
+  position: relative;
+  padding-top: 2.15em;
+}
+
+.markdown-body pre[data-lang]::before {
+  content: attr(data-lang);
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding: 0.32em 1.15em;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.78em;
+  line-height: 1.5;
+  color: var(--md-fg-faint);
+  background: var(--md-code-label-bg);
+  border-bottom: 1px solid var(--md-border);
+  border-radius: 8px 8px 0 0;
+  letter-spacing: 0.05em;
+  text-transform: lowercase;
+  user-select: none;
 }
 
 /* 表格 */
@@ -241,6 +292,36 @@
   font-size: 0.85em;
   color: var(--md-fg-faint);
   margin-top: 0.4em;
+}
+
+.markdown-body figure {
+  margin: 1.4em 0;
+  text-align: center;
+}
+
+.markdown-body figure img {
+  margin: 0 auto;
+  border: 1px solid var(--md-border);
+  box-shadow: var(--md-block-shadow);
+}
+
+.markdown-body figcaption {
+  font-size: 0.85em;
+  color: var(--md-fg-faint);
+  margin-top: 0.6em;
+  line-height: 1.5;
+}
+
+.markdown-body .img-error {
+  display: block;
+  text-align: center;
+  margin: 1.2em 0;
+  padding: 1.2em;
+  border: 1px dashed var(--md-border);
+  border-radius: 8px;
+  background: var(--md-code-bg);
+  color: var(--md-fg-faint);
+  font-size: 0.88em;
 }
 
 /* 链接 */

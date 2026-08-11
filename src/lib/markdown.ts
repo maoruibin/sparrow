@@ -8,6 +8,12 @@ export interface MarkdownEnv {
   fileDir?: string;
 }
 
+export interface TaskLine {
+  /** 0-based 行号，对应源文件内容 */
+  line: number;
+  checked: boolean;
+}
+
 const md = new MarkdownIt({
   html: true,
   linkify: true,
@@ -24,18 +30,36 @@ const md = new MarkdownIt({
   },
 }).use(footnote);
 
+const TASK_RE = /^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\]\s+/;
+
+/** 扫描源文件里的任务列表行（- [ ] / - [x] / 1. [ ] 等），按文档顺序返回 */
+export function scanTaskLines(content: string): TaskLine[] {
+  const out: TaskLine[] = [];
+  content.split("\n").forEach((line, i) => {
+    const m = TASK_RE.exec(line);
+    if (m) out.push({ line: i, checked: m[2] === "x" || m[2] === "X" });
+  });
+  return out;
+}
+
 // 自定义 fence：mermaid 代码块渲染成占位容器，由渲染后处理加载
 const defaultFence = md.renderer.rules.fence!;
 md.renderer.rules.fence = (tokens, idx, options, env, self) => {
   const token = tokens[idx];
-  const info = token.info ? token.info.trim().split(/\s+/)[0].toLowerCase() : "";
-  if (info === "mermaid") {
+  const info = token.info ? token.info.trim() : "";
+  const lang = info.split(/\s+/)[0].toLowerCase();
+  if (lang === "mermaid") {
     const encoded = encodeURIComponent(token.content);
     return `<div class="mermaid-block" data-code="${encoded}"></div>`;
   }
   const rendered = defaultFence(tokens, idx, options, env, self);
-  if (info && hljs.getLanguage(info)) {
-    return rendered.replace("<code", `<code class="hljs"`);
+  if (lang && hljs.getLanguage(lang)) {
+    return rendered
+      .replace("<code", `<code class="hljs"`)
+      .replace("<pre", `<pre data-lang="${md.utils.escapeHtml(lang)}"`);
+  }
+  if (info) {
+    return rendered.replace("<pre", `<pre data-lang="${md.utils.escapeHtml(lang)}"`);
   }
   return rendered;
 };
@@ -67,13 +91,19 @@ const defaultImage = md.renderer.rules.image!;
 md.renderer.rules.image = (tokens, idx, options, env: MarkdownEnv, self) => {
   const token = tokens[idx];
   const src = token.attrGet("src") || "";
-  if (src && !/^(https?:|data:|asset:)/.test(src)) {
+  if (src && !/^(https?:|data:)/.test(src)) {
     const abs = resolveImagePath(src, env.fileDir);
     if (abs) {
       token.attrSet("src", convertFileSrc(abs));
     }
   }
-  return defaultImage(tokens, idx, options, env, self);
+  token.attrSet("loading", "lazy");
+  const imgHtml = defaultImage(tokens, idx, options, env, self);
+  const title = token.attrGet("title");
+  if (title) {
+    return `<figure>${imgHtml}<figcaption>${md.utils.escapeHtml(title)}</figcaption></figure>`;
+  }
+  return imgHtml;
 };
 
 export function renderMarkdown(content: string, fileDir?: string): string {
@@ -81,13 +111,20 @@ export function renderMarkdown(content: string, fileDir?: string): string {
   return md.render(content, env);
 }
 
-// 渲染后处理：任务列表 checkbox + mermaid
-export async function enhanceRendered(root: HTMLElement, theme: "light" | "dark") {
-  enhanceTaskLists(root);
+export interface EnhanceOptions {
+  taskLines?: TaskLine[];
+  onTaskToggle?: (line: number, checked: boolean) => void;
+}
+
+// 渲染后处理：任务列表 checkbox + mermaid + 图片兜底
+export async function enhanceRendered(root: HTMLElement, theme: "light" | "dark", opts?: EnhanceOptions) {
+  enhanceTaskLists(root, opts);
+  enhanceImages(root);
   await renderMermaid(root, theme);
 }
 
-function enhanceTaskLists(root: HTMLElement) {
+function enhanceTaskLists(root: HTMLElement, opts?: EnhanceOptions) {
+  let taskIndex = 0;
   root.querySelectorAll("li").forEach((li) => {
     const textNode = Array.from(li.childNodes).find(
       (n) => n.nodeType === Node.TEXT_NODE
@@ -101,8 +138,34 @@ function enhanceTaskLists(root: HTMLElement) {
     input.type = "checkbox";
     input.className = "task-checkbox";
     input.checked = m[1] === "x" || m[1] === "X";
-    input.disabled = true;
+    if (opts?.onTaskToggle) {
+      input.disabled = false;
+      const target = opts.taskLines?.[taskIndex];
+      if (target) {
+        li.dataset.taskLine = String(target.line);
+        input.addEventListener("change", () => {
+          opts.onTaskToggle?.(target.line, input.checked);
+        });
+      }
+    } else {
+      input.disabled = true;
+    }
     li.insertBefore(input, li.firstChild);
+    taskIndex++;
+  });
+}
+
+function enhanceImages(root: HTMLElement) {
+  root.querySelectorAll("img").forEach((img) => {
+    if (img.dataset.errHandled) return;
+    img.dataset.errHandled = "1";
+    img.addEventListener("error", () => {
+      const label = img.alt || img.getAttribute("src") || "未知图片";
+      const span = document.createElement("span");
+      span.className = "img-error";
+      span.textContent = `🖼 图片加载失败：${label}`;
+      img.replaceWith(span);
+    });
   });
 }
 
