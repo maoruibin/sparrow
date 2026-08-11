@@ -219,6 +219,41 @@ body,
   color: #fff;
 }
 
+.toolbar-btn.icon {
+  padding: 4px 8px;
+}
+
+.toolbar-seg {
+  display: flex;
+  border: 1px solid var(--ui-border);
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.toolbar-seg .seg-btn {
+  border: none;
+  border-right: 1px solid var(--ui-border);
+  background: var(--ui-bg);
+  color: var(--ui-fg);
+  font-size: 12.5px;
+  padding: 4px 12px;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.toolbar-seg .seg-btn:last-child {
+  border-right: none;
+}
+
+.toolbar-seg .seg-btn:hover {
+  background: var(--ui-hover);
+}
+
+.toolbar-seg .seg-btn.active {
+  background: var(--ui-accent);
+  color: #fff;
+}
+
 .content-scroll {
   flex: 1;
   overflow-y: auto;
@@ -352,6 +387,37 @@ body,
   flex: 1;
   display: flex;
   min-height: 0;
+}
+
+/* ===== 分屏模式 ===== */
+.split-view {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.split-editor {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  border-right: 1px solid var(--ui-border);
+}
+
+.split-editor .edit-container {
+  min-width: 0;
+}
+
+.split-preview {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  display: flex;
+  justify-content: center;
+  padding: 0 32px;
+}
+
+.split-preview .md-container {
+  padding-top: 32px;
 }
 
 .edit-container .cm-editor {

@@ -12,7 +12,7 @@ import ContextMenu, { type MenuItem } from "./components/ContextMenu";
 import MarkdownEditor from "./components/MarkdownEditor";
 import "./App.css";
 
-type Mode = "read" | "edit";
+type Mode = "read" | "edit" | "split";
 type Theme = "system" | "light" | "dark";
 
 interface MenuState {
@@ -32,9 +32,11 @@ export default function App() {
   const [currentPath, setCurrentPath] = useState<string | null>(null);
   const [content, setContent] = useState("");
   const [mode, setMode] = useState<Mode>("read");
+  const [sidebarVisible, setSidebarVisible] = useState(true);
   const [theme, setTheme] = useState<Theme>("system");
   const [systemDark, setSystemDark] = useState(false);
   const [html, setHtml] = useState("");
+  const [previewHtml, setPreviewHtml] = useState("");
   const [dirty, setDirty] = useState(false);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -44,6 +46,10 @@ export default function App() {
 
   const contentScrollRef = useRef<HTMLDivElement>(null);
   const renderedPathRef = useRef<string | null>(null);
+  const editorScrollerRef = useRef<HTMLDivElement | null>(null);
+  const previewScrollRef = useRef<HTMLDivElement>(null);
+  const previewMdRef = useRef<HTMLDivElement>(null);
+  const syncLockRef = useRef(false);
 
   const mdRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef(content);
@@ -63,6 +69,7 @@ export default function App() {
     api.getSettings().then((s) => {
       setSettings(s);
       setTheme(s.theme ?? "system");
+      setSidebarVisible(s.sidebarVisible ?? true);
     });
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     setSystemDark(mq.matches);
@@ -86,6 +93,18 @@ export default function App() {
     },
     []
   );
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarVisible((prev) => {
+      const next = !prev;
+      saveSettings({ sidebarVisible: next });
+      return next;
+    });
+  }, [saveSettings]);
+
+  const cycleMode = useCallback(() => {
+    setMode((m) => (m === "read" ? "edit" : m === "edit" ? "split" : "read"));
+  }, []);
 
   const addRecent = useCallback(
     (path: string) => {
@@ -249,6 +268,51 @@ export default function App() {
     }
   }, [content, mode]);
 
+  // 分屏模式：内容变化后节流重渲染预览
+  useEffect(() => {
+    if (mode !== "split") return;
+    const path = currentPathRef.current;
+    const fileDir = path ? path.substring(0, path.lastIndexOf("/")) : undefined;
+    const timer = window.setTimeout(() => {
+      setPreviewHtml(renderMarkdown(content, fileDir));
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [content, mode]);
+
+  // 分屏预览渲染后处理
+  useEffect(() => {
+    if (mode !== "split" || !previewMdRef.current) return;
+    enhanceRendered(previewMdRef.current, resolvedTheme, {
+      taskLines,
+      onTaskToggle: toggleTask,
+      onToast: showToast,
+    });
+  }, [previewHtml, mode, resolvedTheme, taskLines, toggleTask]);
+
+  // 分屏滚动联动（编辑器 ↔ 预览）
+  useEffect(() => {
+    if (mode !== "split") return;
+    const editor = editorScrollerRef.current;
+    const preview = previewScrollRef.current;
+    if (!editor || !preview) return;
+    const sync = (src: HTMLElement, dst: HTMLElement) => {
+      if (syncLockRef.current) return;
+      const max = src.scrollHeight - src.clientHeight;
+      const ratio = max > 0 ? src.scrollTop / max : 0;
+      syncLockRef.current = true;
+      dst.scrollTop = ratio * (dst.scrollHeight - dst.clientHeight);
+      requestAnimationFrame(() => (syncLockRef.current = false));
+    };
+    const onEditorScroll = () => sync(editor, preview);
+    const onPreviewScroll = () => sync(preview, editor);
+    editor.addEventListener("scroll", onEditorScroll, { passive: true });
+    preview.addEventListener("scroll", onPreviewScroll, { passive: true });
+    return () => {
+      editor.removeEventListener("scroll", onEditorScroll);
+      preview.removeEventListener("scroll", onPreviewScroll);
+    };
+  }, [mode]);
+
   // 渲染后处理：任务列表 + mermaid
   useEffect(() => {
     if (mode !== "read" || !mdRef.current) return;
@@ -301,7 +365,10 @@ export default function App() {
         saveFile();
       } else if (key === "e") {
         e.preventDefault();
-        setMode((m) => (m === "read" ? "edit" : "read"));
+        cycleMode();
+      } else if (key === "b" && e.shiftKey) {
+        e.preventDefault();
+        toggleSidebar();
       } else if (key === ",") {
         e.preventDefault();
         setShowSettings((s) => !s);
@@ -309,7 +376,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [openDirectory, pickFile, newFile, saveFile, saveAs]);
+  }, [openDirectory, pickFile, newFile, saveFile, saveAs, cycleMode, toggleSidebar]);
 
   const fileName = currentPath ? currentPath.split("/").pop()! : "";
   const wordCount = useMemo(() => {
@@ -415,7 +482,7 @@ export default function App() {
     { label: "复制选中内容（纯文本）", onClick: copySelectionPlain },
     { label: "复制全文 HTML（带样式）", onClick: () => copyHtml(html, extractPlainText(html)) },
     { label: "separator", separator: true, onClick: () => {} },
-    { label: "切换阅读 / 编辑", kbd: "⌘E", onClick: () => setMode((m) => (m === "read" ? "edit" : "read")) },
+    { label: "切换模式（阅读 / 编辑 / 分屏）", kbd: "⌘E", onClick: cycleMode },
     { label: "在 Finder 中显示", onClick: () => revealInFinder(currentPath) },
   ];
 
@@ -427,21 +494,30 @@ export default function App() {
   return (
     <div className={`app${dragOver ? " dragging" : ""}`}>
       <div className="app-body">
-        <Sidebar
-          root={root}
-          currentPath={currentPath}
-          onOpenFile={openFile}
-          onOpenDir={() => openDirectory()}
-          onRefresh={refreshTree}
-          onTreeChanged={refreshTree}
-          onReveal={revealInFinder}
-        />
+        {sidebarVisible && (
+          <Sidebar
+            root={root}
+            currentPath={currentPath}
+            onOpenFile={openFile}
+            onOpenDir={() => openDirectory()}
+            onRefresh={refreshTree}
+            onTreeChanged={refreshTree}
+            onReveal={revealInFinder}
+          />
+        )}
         <div className="content" onContextMenu={handleContextMenu}>
           <div className="content-toolbar">
+            <button
+              className={`toolbar-btn icon${sidebarVisible ? " active" : ""}`}
+              title="侧边栏 (⌘⇧B)"
+              onClick={toggleSidebar}
+            >
+              <Icon name="panel" size={14} />
+            </button>
             <span className="file-name">{fileName || "MdLite"}</span>
             {currentPath && (
               <span className="file-meta">
-                {mode === "read" ? "阅读" : "编辑"}
+                {mode === "read" ? "阅读" : mode === "edit" ? "编辑" : "分屏"}
                 {dirty ? " · 未保存" : ""} · {wordCount} 字
               </span>
             )}
@@ -450,13 +526,18 @@ export default function App() {
               新建
             </button>
             {currentPath && (
-              <button
-                className={`toolbar-btn${mode === "edit" ? " active" : ""}`}
-                title="切换阅读/编辑 (⌘E)"
-                onClick={() => setMode((m) => (m === "read" ? "edit" : "read"))}
-              >
-                {mode === "read" ? "编辑" : "阅读"}
-              </button>
+              <div className="toolbar-seg">
+                {(["read", "edit", "split"] as Mode[]).map((m) => (
+                  <button
+                    key={m}
+                    className={`seg-btn${mode === m ? " active" : ""}`}
+                    title={m === "read" ? "阅读模式" : m === "edit" ? "源码编辑" : "分屏实时预览"}
+                    onClick={() => setMode(m)}
+                  >
+                    {m === "read" ? "阅读" : m === "edit" ? "编辑" : "分屏"}
+                  </button>
+                ))}
+              </div>
             )}
             {dirty && (
               <button className="toolbar-btn active" title="保存 (⌘S)" onClick={saveFile}>
@@ -482,6 +563,27 @@ export default function App() {
             mode === "read" ? (
               <div className="content-scroll" ref={contentScrollRef}>
                 <div className={`md-container markdown-body${resolvedTheme === "dark" ? " dark" : ""}`} ref={mdRef} dangerouslySetInnerHTML={{ __html: html }} />
+              </div>
+            ) : mode === "split" ? (
+              <div className="split-view">
+                <div className="split-editor">
+                  <MarkdownEditor
+                    value={content}
+                    theme={resolvedTheme}
+                    onChange={(v) => {
+                      setContent(v);
+                      setDirty(true);
+                    }}
+                    onScroller={(el) => (editorScrollerRef.current = el)}
+                  />
+                </div>
+                <div className="split-preview" ref={previewScrollRef}>
+                  <div
+                    className={`md-container markdown-body${resolvedTheme === "dark" ? " dark" : ""}`}
+                    ref={previewMdRef}
+                    dangerouslySetInnerHTML={{ __html: previewHtml }}
+                  />
+                </div>
               </div>
             ) : (
               <MarkdownEditor

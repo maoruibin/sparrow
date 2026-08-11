@@ -12,7 +12,8 @@ type IconName =
   | "sun"
   | "moon"
   | "monitor"
-  | "plus";
+  | "plus"
+  | "panel";
 
 const PATHS: Record<IconName, string[]> = {
   folder: [
@@ -37,6 +38,7 @@ const PATHS: Record<IconName, string[]> = {
   moon: ["M8 2a4 4 0 0 0 6 6 6 6 0 1 1-6-6Z"],
   monitor: ["M1.8 2.8h12.4a1 1 0 0 1 1 1v7.6a1 1 0 0 1-1 1H1.8a1 1 0 0 1-1-1V3.8a1 1 0 0 1 1-1z", "M5.8 14.6h4.4M8 14.6v-3.2"],
   plus: ["M8 3.5v9M3.5 8h9"],
+  panel: ["M2.5 2.8h11a1 1 0 0 1 1 1v8.4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V3.8a1 1 0 0 1 1-1z", "M6 2.8v10.4"],
 };
 
 interface IconProps {

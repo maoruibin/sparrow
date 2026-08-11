@@ -20,14 +20,18 @@ interface Props {
   value: string;
   theme: "light" | "dark";
   onChange: (value: string) => void;
+  /** 注册 CodeMirror 滚动容器（分屏滚动联动用） */
+  onScroller?: (el: HTMLDivElement | null) => void;
 }
 
-export default function MarkdownEditor({ value, theme, onChange }: Props) {
+export default function MarkdownEditor({ value, theme, onChange, onScroller }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const themeComp = useRef(new Compartment());
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const onScrollerRef = useRef(onScroller);
+  onScrollerRef.current = onScroller;
   const valueRef = useRef(value);
   valueRef.current = value;
 
@@ -56,7 +60,9 @@ export default function MarkdownEditor({ value, theme, onChange }: Props) {
 
     const view = new EditorView({ state, parent: hostRef.current! });
     viewRef.current = view;
+    onScrollerRef.current?.(view.scrollDOM as HTMLDivElement);
     return () => {
+      onScrollerRef.current?.(null);
       view.destroy();
       viewRef.current = null;
     };

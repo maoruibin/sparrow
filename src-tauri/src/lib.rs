@@ -19,6 +19,7 @@ pub struct FileEntry {
 pub struct Settings {
     recent_files: Vec<String>,
     theme: Option<String>,
+    sidebar_visible: Option<bool>,
 }
 
 fn settings_path() -> PathBuf {
