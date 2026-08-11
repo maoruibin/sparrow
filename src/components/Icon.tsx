@@ -1,0 +1,67 @@
+/**
+ * MdLite 统一线性图标。
+ * 规范：viewBox 0 0 16 16、stroke-width 1.3、圆角端点、无填充。
+ * 业务代码只按语义取用，样式统一走 currentColor。
+ */
+type IconName =
+  | "folder"
+  | "file"
+  | "chevronRight"
+  | "refresh"
+  | "book"
+  | "sun"
+  | "moon"
+  | "monitor"
+  | "plus";
+
+const PATHS: Record<IconName, string[]> = {
+  folder: [
+    "M2.5 5h3.6l1.3 1.4h6.1v5.6a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1z",
+    "M2.5 5V4a1 1 0 0 1 1-1h3.5l1.3 1.4",
+  ],
+  file: ["M4 2.5h5l3 3v8H4z", "M9 2.5v3h3"],
+  chevronRight: ["M6.5 3.5 10.5 8 6.5 12.5"],
+  refresh: [
+    "M14 8a6 6 0 1 1-6-6c1.68 0 3.29 0.67 4.5 1.83L14 5.33",
+    "M14 2v3.33h-3.33",
+  ],
+  book: [
+    "M2.5 3.8h3.9a1.9 1.9 0 0 1 1.9 1.9v6.7a1.6 1.6 0 0 0-1.6-1.6H2.5z",
+    "M13.5 3.8H9.6a1.9 1.9 0 0 0-1.9 1.9v6.7a1.6 1.6 0 0 1 1.6-1.6h4.2z",
+  ],
+  sun: [
+    "M8 1.8v1.5M8 12.7v1.5M1.8 8h1.5M12.7 8h1.5",
+    "M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1",
+    "M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1",
+  ],
+  moon: ["M8 2a4 4 0 0 0 6 6 6 6 0 1 1-6-6Z"],
+  monitor: ["M1.8 2.8h12.4a1 1 0 0 1 1 1v7.6a1 1 0 0 1-1 1H1.8a1 1 0 0 1-1-1V3.8a1 1 0 0 1 1-1z", "M5.8 14.6h4.4M8 14.6v-3.2"],
+  plus: ["M8 3.5v9M3.5 8h9"],
+};
+
+interface IconProps {
+  name: IconName;
+  size?: number;
+  className?: string;
+}
+
+export default function Icon({ name, size = 16, className }: IconProps) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.3}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {PATHS[name].map((d) => (
+        <path key={d} d={d} />
+      ))}
+    </svg>
+  );
+}

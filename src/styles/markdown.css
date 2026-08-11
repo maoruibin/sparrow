@@ -1,6 +1,7 @@
 /* ===== MdLite Markdown 排版 =====
    设计原则：清亮、极简、阅读舒适。
-   行高 1.8、段距 1.1em、标题收紧、代码块/表格精心打磨。 */
+   正文 16px / 行高 1.8 / 段距 1.1em，内容宽 780px。
+   相邻块级元素统一 0.75em 基准间距，标题等特殊元素可覆盖。 */
 
 .markdown-body {
   --md-fg: #24292f;
@@ -55,6 +56,11 @@
   color-scheme: dark;
 }
 
+/* 相邻块级元素：统一 0.75em 基准间距，标题/引用/代码块等按需覆盖 */
+.markdown-body > * + * {
+  margin-top: 0.75em;
+}
+
 /* 标题：收紧行高、拉开段距 */
 .markdown-body h1,
 .markdown-body h2,
@@ -64,7 +70,7 @@
 .markdown-body h6 {
   margin-top: 1.6em;
   margin-bottom: 0.6em;
-  line-height: 1.35;
+  line-height: 1.3;
   font-weight: 700;
   letter-spacing: -0.01em;
   scroll-margin-top: 20px;

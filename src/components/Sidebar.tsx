@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { FileEntry } from "../types";
 import { api } from "../lib/tauri";
 import ContextMenu from "./ContextMenu";
+import Icon from "./Icon";
 
 interface SidebarProps {
   root: FileEntry | null;
@@ -120,11 +121,16 @@ export default function Sidebar({
     <div className="sidebar">
       <div className="sidebar-header">
         <span className="title">{root ? root.name : "未打开文件夹"}</span>
-        <button className="icon-btn" title="打开文件夹" onClick={onOpenDir}>
-          📂
+        <button
+          className="icon-btn"
+          title="打开文件夹"
+          aria-label="打开文件夹"
+          onClick={onOpenDir}
+        >
+          <Icon name="folder" size={15} />
         </button>
-        <button className="icon-btn" title="刷新" onClick={onRefresh}>
-          ↻
+        <button className="icon-btn" title="刷新" aria-label="刷新" onClick={onRefresh}>
+          <Icon name="refresh" size={15} />
         </button>
       </div>
       <div className="sidebar-tree">
@@ -141,7 +147,9 @@ export default function Sidebar({
           />
         ) : (
           <div className="empty-state" style={{ padding: 24 }}>
-            <div className="big-icon">📁</div>
+            <div className="big-icon">
+              <Icon name="folder" size={30} />
+            </div>
             <div className="tip">
               点击上方按钮或
               <br />
@@ -207,14 +215,12 @@ function TreeNode({
         onContextMenu={(e) => onContextMenu(e, entry)}
         title={entry.path}
       >
-        {isDir ? (
-          <span className={`arrow${open ? " open" : ""}`}>▶</span>
-        ) : (
-          <span className="arrow" style={{ visibility: "hidden" }}>
-            ▶
-          </span>
-        )}
-        <span className="icon">{isDir ? "📁" : "📄"}</span>
+        <span className={`arrow${isDir ? "" : " placeholder"}${open ? " open" : ""}`}>
+          <Icon name="chevronRight" size={12} />
+        </span>
+        <span className="icon">
+          <Icon name={isDir ? "folder" : "file"} size={14} />
+        </span>
         {isRenaming ? (
           <input
             className="name rename-input"

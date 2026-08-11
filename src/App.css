@@ -119,11 +119,16 @@ body,
 
 .tree-node .arrow {
   width: 14px;
-  font-size: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   color: var(--ui-fg-faint);
   flex-shrink: 0;
-  text-align: center;
   transition: transform 0.12s ease;
+}
+
+.tree-node .arrow.placeholder {
+  opacity: 0;
 }
 
 .tree-node .arrow.open {
@@ -132,9 +137,11 @@ body,
 
 .tree-node .icon {
   width: 16px;
-  text-align: center;
-  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
+  color: var(--ui-fg-weak);
 }
 
 .tree-node .name {
@@ -217,13 +224,13 @@ body,
   overflow-y: auto;
   display: flex;
   justify-content: center;
-  padding: 0 32px;
+  padding: 0 40px;
 }
 
 .md-container {
   width: 100%;
-  max-width: 760px;
-  padding: 42px 12px 96px;
+  max-width: 780px;
+  padding: 48px 12px 96px;
   outline: none;
 }
 
@@ -239,8 +246,14 @@ body,
 }
 
 .empty-state .big-icon {
-  font-size: 44px;
-  opacity: 0.6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+  background: var(--ui-hover);
+  color: var(--ui-fg-weak);
 }
 
 .empty-state .tip {

@@ -7,6 +7,7 @@ import { api } from "./lib/tauri";
 import { renderMarkdown, enhanceRendered, scanTaskLines } from "./lib/markdown";
 import markdownCss from "./styles/markdown.css?raw";
 import Sidebar from "./components/Sidebar";
+import Icon from "./components/Icon";
 import ContextMenu, { type MenuItem } from "./components/ContextMenu";
 import MarkdownEditor from "./components/MarkdownEditor";
 import "./App.css";
@@ -445,7 +446,8 @@ export default function App() {
               </span>
             )}
             <button className="toolbar-btn" title="新建文件 (⌘N)" onClick={newFile}>
-              ✚ 新建
+              <Icon name="plus" size={13} />
+              新建
             </button>
             {currentPath && (
               <button
@@ -472,7 +474,7 @@ export default function App() {
                 saveSettings({ theme: next });
               }}
             >
-              {theme === "system" ? "🌓" : theme === "light" ? "☀️" : "🌙"}
+              <Icon name={theme === "system" ? "monitor" : theme === "light" ? "sun" : "moon"} size={14} />
             </button>
           </div>
 
@@ -493,7 +495,9 @@ export default function App() {
             )
           ) : (
             <div className="empty-state">
-              <div className="big-icon">📖</div>
+              <div className="big-icon">
+                <Icon name="book" size={32} />
+              </div>
               <div className="tip">
                 拖拽 <kbd>.md</kbd> 文件或文件夹到窗口<br />
                 或按 <kbd>⌘O</kbd> 打开文件 · <kbd>⌘⇧O</kbd> 打开文件夹
