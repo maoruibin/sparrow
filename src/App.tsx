@@ -1,0 +1,469 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
+import type { FileEntry, Settings } from "./types";
+import { api } from "./lib/tauri";
+import { renderMarkdown, enhanceRendered } from "./lib/markdown";
+import Sidebar from "./components/Sidebar";
+import ContextMenu from "./components/ContextMenu";
+import MarkdownEditor from "./components/MarkdownEditor";
+import "./App.css";
+
+type Mode = "read" | "edit";
+type Theme = "system" | "light" | "dark";
+
+interface MenuState {
+  x: number;
+  y: number;
+}
+
+function ext(path: string): string {
+  const m = path.match(/\.([^.]+)$/);
+  return m ? m[1].toLowerCase() : "";
+}
+
+export default function App() {
+  const [settings, setSettings] = useState<Settings>({ recentFiles: [] });
+  const [root, setRoot] = useState<FileEntry | null>(null);
+  const [currentPath, setCurrentPath] = useState<string | null>(null);
+  const [content, setContent] = useState("");
+  const [mode, setMode] = useState<Mode>("read");
+  const [theme, setTheme] = useState<Theme>("system");
+  const [systemDark, setSystemDark] = useState(false);
+  const [html, setHtml] = useState("");
+  const [dirty, setDirty] = useState(false);
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+
+  const mdRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef(content);
+  contentRef.current = content;
+  const currentPathRef = useRef(currentPath);
+  currentPathRef.current = currentPath;
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
+
+  const resolvedTheme: "light" | "dark" = useMemo(() => {
+    if (theme === "system") return systemDark ? "dark" : "light";
+    return theme;
+  }, [theme, systemDark]);
+
+  // 初始化：读设置 + 系统主题监听
+  useEffect(() => {
+    api.getSettings().then((s) => {
+      setSettings(s);
+      setTheme(s.theme ?? "system");
+    });
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    setSystemDark(mq.matches);
+    const listener = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    mq.addEventListener("change", listener);
+    return () => mq.removeEventListener("change", listener);
+  }, []);
+
+  // 主题写 DOM
+  useEffect(() => {
+    document.documentElement.dataset.theme = resolvedTheme;
+  }, [resolvedTheme]);
+
+  const saveSettings = useCallback(
+    (next: Partial<Settings>) => {
+      setSettings((prev) => {
+        const merged = { ...prev, ...next };
+        api.saveSettings(merged);
+        return merged;
+      });
+    },
+    []
+  );
+
+  const addRecent = useCallback(
+    (path: string) => {
+      saveSettings({
+        recentFiles: [path, ...(settings.recentFiles.filter((p) => p !== path))].slice(0, 20),
+      });
+    },
+    [settings.recentFiles, saveSettings]
+  );
+
+  const openFile = useCallback(
+    async (path: string) => {
+      try {
+        const text = await api.readTextFile(path);
+        setCurrentPath(path);
+        setContent(text);
+        setDirty(false);
+        setMode("read");
+        setHtml("");
+        addRecent(path);
+        getCurrentWindow().setTitle(`${path.split("/").pop()} — MdLite`);
+      } catch (e) {
+        console.error("打开失败", e);
+      }
+    },
+    [addRecent]
+  );
+
+  const refreshTree = useCallback(async () => {
+    if (!root) return;
+    try {
+      const tree = await api.openDirectory(root.path);
+      setRoot(tree);
+    } catch (e) {
+      console.error("刷新目录失败", e);
+    }
+  }, [root]);
+
+  const openDirectory = useCallback(
+    async (path?: string) => {
+      let dir = path;
+      if (!dir) {
+        const picked = await openDialog({ directory: true, title: "打开文件夹" });
+        if (!picked || Array.isArray(picked)) return;
+        dir = picked;
+      }
+      try {
+        const tree = await api.openDirectory(dir);
+        setRoot(tree);
+        addRecent(dir);
+      } catch (e) {
+        console.error("打开文件夹失败", e);
+      }
+    },
+    [addRecent]
+  );
+
+  const pickFile = useCallback(async () => {
+    const picked = await openDialog({
+      multiple: false,
+      title: "打开 Markdown",
+      filters: [{ name: "Markdown", extensions: ["md", "markdown", "mdown", "mkd", "txt"] }],
+    });
+    if (!picked || Array.isArray(picked)) return;
+    await openFile(picked);
+  }, [openFile]);
+
+  const saveFile = useCallback(async () => {
+    const path = currentPathRef.current;
+    if (!path) return;
+    try {
+      await api.writeTextFile(path, contentRef.current);
+      setDirty(false);
+    } catch (e) {
+      console.error("保存失败", e);
+    }
+  }, []);
+
+  const saveAs = useCallback(async () => {
+    const picked = await saveDialog({
+      title: "另存为",
+      defaultPath: currentPathRef.current ?? "未命名.md",
+      filters: [{ name: "Markdown", extensions: ["md", "markdown"] }],
+    });
+    if (!picked) return;
+    try {
+      await api.writeTextFile(picked, contentRef.current);
+      setCurrentPath(picked);
+      setDirty(false);
+      addRecent(picked);
+    } catch (e) {
+      console.error("另存为失败", e);
+    }
+  }, [addRecent]);
+
+  const newFile = useCallback(async () => {
+    const base = currentPathRef.current
+      ? currentPathRef.current.substring(0, currentPathRef.current.lastIndexOf("/"))
+      : root?.path;
+    if (!base) return;
+    const name = prompt("新文件名：", "未命名");
+    if (!name) return;
+    try {
+      const path = await api.createTextFile(base, name);
+      setCurrentPath(path);
+      setContent("");
+      setDirty(false);
+      setMode("read");
+      addRecent(path);
+      refreshTree();
+    } catch (e) {
+      console.error("新建失败", e);
+    }
+  }, [root, refreshTree, addRecent]);
+
+  // 渲染阅读模式
+  useEffect(() => {
+    if (mode !== "read") return;
+    const path = currentPathRef.current;
+    const fileDir = path ? path.substring(0, path.lastIndexOf("/")) : undefined;
+    const rendered = renderMarkdown(content, fileDir);
+    setHtml(rendered);
+  }, [content, mode]);
+
+  // 渲染后处理：任务列表 + mermaid
+  useEffect(() => {
+    if (mode !== "read" || !mdRef.current) return;
+    enhanceRendered(mdRef.current, resolvedTheme);
+  }, [html, mode, resolvedTheme]);
+
+  // 拖拽
+  useEffect(() => {
+    const unlisten = getCurrentWebview().onDragDropEvent((event) => {
+      if (event.payload.type === "over") {
+        setDragOver(true);
+      } else if (event.payload.type === "drop") {
+        setDragOver(false);
+        const path = event.payload.paths[0];
+        if (!path) return;
+        openDirectory(path).catch(() => openFile(path));
+      } else if (event.payload.type === "leave") {
+        setDragOver(false);
+      }
+    });
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  }, [openDirectory, openFile]);
+
+  // 快捷键
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod) return;
+      const key = e.key.toLowerCase();
+      if (key === "o" && e.shiftKey) {
+        e.preventDefault();
+        openDirectory();
+      } else if (key === "o") {
+        e.preventDefault();
+        pickFile();
+      } else if (key === "n") {
+        e.preventDefault();
+        newFile();
+      } else if (key === "s" && e.shiftKey) {
+        e.preventDefault();
+        saveAs();
+      } else if (key === "s") {
+        e.preventDefault();
+        saveFile();
+      } else if (key === "e") {
+        e.preventDefault();
+        setMode((m) => (m === "read" ? "edit" : "read"));
+      } else if (key === ",") {
+        e.preventDefault();
+        setShowSettings((s) => !s);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [openDirectory, pickFile, newFile, saveFile, saveAs]);
+
+  const fileName = currentPath ? currentPath.split("/").pop()! : "";
+  const wordCount = useMemo(() => {
+    const t = content.replace(/```[\s\S]*?```/g, " ").replace(/[#>*`~\-_\[\]()!|]/g, " ");
+    const cjk = (t.match(/[\u4e00-\u9fff]/g) || []).length;
+    const words = t.split(/\s+/).filter(Boolean).length;
+    return cjk + words;
+  }, [content]);
+
+  // 右键菜单（页面菜单）
+  const handleContextMenu = (e: React.MouseEvent) => {
+    if (!currentPath) return;
+    e.preventDefault();
+    setMenu({ x: e.clientX, y: e.clientY });
+  };
+
+  const copySource = async () => {
+    await navigator.clipboard.writeText(contentRef.current);
+  };
+
+  const copyPlain = async () => {
+    const div = document.createElement("div");
+    div.innerHTML = html;
+    await navigator.clipboard.writeText(div.innerText);
+  };
+
+  const copyHtml = async () => {
+    try {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          "text/html": new Blob([html], { type: "text/html" }),
+          "text/plain": new Blob([extractPlainText(html)], { type: "text/plain" }),
+        }),
+      ]);
+    } catch (e) {
+      console.error("复制 HTML 失败", e);
+    }
+  };
+
+  const extractPlainText = (h: string) => {
+    const div = document.createElement("div");
+    div.innerHTML = h;
+    return div.innerText;
+  };
+
+  const menuItems = [
+    { label: "复制 Markdown 源码", kbd: "⌘C", onClick: copySource },
+    { label: "复制纯文本", onClick: copyPlain },
+    { label: "复制 HTML（带样式）", onClick: copyHtml },
+    { label: "separator", separator: true, onClick: () => {} },
+    { label: "切换阅读 / 编辑", kbd: "⌘E", onClick: () => setMode((m) => (m === "read" ? "edit" : "read")) },
+    { label: "在 Finder 中显示", onClick: () => revealInFinder(currentPath) },
+  ];
+
+  const revealInFinder = (path: string | null) => {
+    if (!path) return;
+    import("@tauri-apps/plugin-opener").then(({ revealItemInDir }) => revealItemInDir(path));
+  };
+
+  return (
+    <div className={`app${dragOver ? " dragging" : ""}`}>
+      <div className="app-body">
+        <Sidebar
+          root={root}
+          currentPath={currentPath}
+          onOpenFile={openFile}
+          onOpenDir={() => openDirectory()}
+          onRefresh={refreshTree}
+          onTreeChanged={refreshTree}
+          onReveal={revealInFinder}
+        />
+        <div className="content" onContextMenu={handleContextMenu}>
+          <div className="content-toolbar">
+            <span className="file-name">{fileName || "MdLite"}</span>
+            {currentPath && (
+              <span className="file-meta">
+                {mode === "read" ? "阅读" : "编辑"}
+                {dirty ? " · 未保存" : ""} · {wordCount} 字
+              </span>
+            )}
+            <button className="toolbar-btn" title="新建文件 (⌘N)" onClick={newFile}>
+              ✚ 新建
+            </button>
+            {currentPath && (
+              <button
+                className={`toolbar-btn${mode === "edit" ? " active" : ""}`}
+                title="切换阅读/编辑 (⌘E)"
+                onClick={() => setMode((m) => (m === "read" ? "edit" : "read"))}
+              >
+                {mode === "read" ? "编辑" : "阅读"}
+              </button>
+            )}
+            {dirty && (
+              <button className="toolbar-btn active" title="保存 (⌘S)" onClick={saveFile}>
+                保存
+              </button>
+            )}
+            <button
+              className="toolbar-btn"
+              title="主题"
+              onClick={() => {
+                const order: Theme[] = ["system", "light", "dark"];
+                const idx = order.indexOf(theme);
+                const next = order[(idx + 1) % order.length];
+                setTheme(next);
+                saveSettings({ theme: next });
+              }}
+            >
+              {theme === "system" ? "🌓" : theme === "light" ? "☀️" : "🌙"}
+            </button>
+          </div>
+
+          {currentPath ? (
+            mode === "read" ? (
+              <div className="content-scroll">
+                <div className={`md-container markdown-body${resolvedTheme === "dark" ? " dark" : ""}`} ref={mdRef} dangerouslySetInnerHTML={{ __html: html }} />
+              </div>
+            ) : (
+              <MarkdownEditor
+                value={content}
+                theme={resolvedTheme}
+                onChange={(v) => {
+                  setContent(v);
+                  setDirty(true);
+                }}
+              />
+            )
+          ) : (
+            <div className="empty-state">
+              <div className="big-icon">📖</div>
+              <div className="tip">
+                拖拽 <kbd>.md</kbd> 文件或文件夹到窗口<br />
+                或按 <kbd>⌘O</kbd> 打开文件 · <kbd>⌘⇧O</kbd> 打开文件夹
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {menu && (
+        <ContextMenu x={menu.x} y={menu.y} items={menuItems} onClose={() => setMenu(null)} />
+      )}
+
+      {showSettings && (
+        <SettingsPanel
+          theme={theme}
+          recentFiles={settings.recentFiles}
+          onTheme={setTheme}
+          onClose={() => setShowSettings(false)}
+          onOpenRecent={async (path) => {
+            const e = ext(path);
+            if (e) await openFile(path);
+            else await openDirectory(path);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function SettingsPanel({
+  theme,
+  recentFiles,
+  onTheme,
+  onClose,
+  onOpenRecent,
+}: {
+  theme: Theme;
+  recentFiles: string[];
+  onTheme: (t: Theme) => void;
+  onClose: () => void;
+  onOpenRecent: (path: string) => void;
+}) {
+  return (
+    <div className="modal-mask" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-title">设置</div>
+        <div className="modal-section">主题</div>
+        <div className="theme-options">
+          {(["system", "light", "dark"] as Theme[]).map((t) => (
+            <button
+              key={t}
+              className={`theme-option${theme === t ? " active" : ""}`}
+              onClick={() => onTheme(t)}
+            >
+              {t === "system" ? "跟随系统" : t === "light" ? "亮色" : "暗色"}
+            </button>
+          ))}
+        </div>
+        <div className="modal-section">最近打开</div>
+        <div className="recent-list">
+          {recentFiles.length === 0 && <div className="recent-empty">暂无记录</div>}
+          {recentFiles.map((p) => (
+            <div key={p} className="recent-item" onClick={() => onOpenRecent(p)} title={p}>
+              {p.split("/").pop()}
+              <span className="recent-path">{p}</span>
+            </div>
+          ))}
+        </div>
+        <div className="modal-footer">
+          <button className="toolbar-btn" onClick={onClose}>
+            关闭
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

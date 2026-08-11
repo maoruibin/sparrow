@@ -1,0 +1,421 @@
+/* ===== MdLite Markdown 排版 =====
+   设计原则：清亮、极简、阅读舒适。
+   行高 1.8、段距 1.1em、标题收紧、代码块/表格精心打磨。 */
+
+.markdown-body {
+  --md-fg: #24292f;
+  --md-fg-weak: #57606a;
+  --md-fg-faint: #8b949e;
+  --md-bg: #ffffff;
+  --md-border: #e5e7eb;
+  --md-accent: #2563eb;
+  --md-code-bg: #f3f4f6;
+  --md-code-fg: #24292f;
+  --md-quote-bg: #f8fafc;
+  --md-quote-border: #cbd5e1;
+  --md-table-head-bg: #f6f8fa;
+  --md-table-border: #d0d7de;
+  --md-link: #2563eb;
+  --md-link-hover: #1d4ed8;
+  --md-selection: rgba(37, 99, 235, 0.15);
+  --md-block-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+
+  color: var(--md-fg);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", sans-serif;
+  font-size: 16px;
+  line-height: 1.8;
+  word-wrap: break-word;
+  letter-spacing: 0.01em;
+}
+
+.markdown-body.dark {
+  --md-fg: #e6edf3;
+  --md-fg-weak: #aeb8c2;
+  --md-fg-faint: #7d8590;
+  --md-bg: #0d1117;
+  --md-border: #2d333b;
+  --md-accent: #58a6ff;
+  --md-code-bg: #161b22;
+  --md-code-fg: #e6edf3;
+  --md-quote-bg: #161b22;
+  --md-quote-border: #30363d;
+  --md-table-head-bg: #161b22;
+  --md-table-border: #30363d;
+  --md-link: #58a6ff;
+  --md-link-hover: #79c0ff;
+  --md-selection: rgba(88, 166, 255, 0.25);
+}
+
+/* 标题：收紧行高、拉开段距 */
+.markdown-body h1,
+.markdown-body h2,
+.markdown-body h3,
+.markdown-body h4,
+.markdown-body h5,
+.markdown-body h6 {
+  margin-top: 1.6em;
+  margin-bottom: 0.6em;
+  line-height: 1.35;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.markdown-body h1 {
+  font-size: 2em;
+  margin-top: 0.8em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--md-border);
+}
+
+.markdown-body h2 {
+  font-size: 1.5em;
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid var(--md-border);
+}
+
+.markdown-body h3 {
+  font-size: 1.25em;
+}
+
+.markdown-body h4 {
+  font-size: 1.05em;
+}
+
+.markdown-body h5,
+.markdown-body h6 {
+  font-size: 0.95em;
+  color: var(--md-fg-weak);
+}
+
+/* 段落 */
+.markdown-body p {
+  margin-top: 0;
+  margin-bottom: 1.1em;
+}
+
+.markdown-body blockquote {
+  margin: 1.2em 0;
+  padding: 0.6em 1.1em;
+  border-left: 3px solid var(--md-quote-border);
+  background: var(--md-quote-bg);
+  border-radius: 0 6px 6px 0;
+  color: var(--md-fg-weak);
+}
+
+.markdown-body blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+/* 列表 */
+.markdown-body ul,
+.markdown-body ol {
+  margin: 0.4em 0 1.1em;
+  padding-left: 1.6em;
+}
+
+.markdown-body li {
+  margin: 0.25em 0;
+}
+
+.markdown-body li > ul,
+.markdown-body li > ol {
+  margin-bottom: 0.2em;
+}
+
+/* 任务列表 */
+.markdown-body .task-list-item {
+  list-style: none;
+  margin-left: -1.4em;
+}
+
+.markdown-body .task-list-item .task-checkbox {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid var(--md-fg-faint);
+  border-radius: 4px;
+  margin-right: 0.55em;
+  vertical-align: -2px;
+  cursor: default;
+  background: var(--md-bg);
+  transition: all 0.15s ease;
+}
+
+.markdown-body .task-list-item .task-checkbox:checked {
+  background: var(--md-accent);
+  border-color: var(--md-accent);
+}
+
+.markdown-body .task-list-item .task-checkbox:checked::after {
+  content: "";
+  display: block;
+  width: 4px;
+  height: 7px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg) translate(-1px, 1px);
+  margin: 1px auto;
+}
+
+/* 行内代码 */
+.markdown-body code {
+  font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.88em;
+  background: var(--md-code-bg);
+  color: var(--md-code-fg);
+  padding: 0.18em 0.42em;
+  border-radius: 5px;
+  letter-spacing: 0;
+}
+
+/* 代码块 */
+.markdown-body pre {
+  margin: 1.1em 0;
+  padding: 0;
+  background: var(--md-code-bg);
+  border: 1px solid var(--md-border);
+  border-radius: 8px;
+  overflow-x: auto;
+  line-height: 1.6;
+  font-size: 0.9em;
+  box-shadow: var(--md-block-shadow);
+}
+
+.markdown-body pre code {
+  display: block;
+  padding: 0.95em 1.15em;
+  background: transparent;
+  font-size: inherit;
+  line-height: inherit;
+  overflow-x: auto;
+}
+
+/* 表格 */
+.markdown-body table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 1.2em 0;
+  font-size: 0.95em;
+  border: 1px solid var(--md-table-border);
+  border-radius: 8px;
+  box-shadow: var(--md-block-shadow);
+}
+
+.markdown-body th,
+.markdown-body td {
+  padding: 0.55em 0.95em;
+  border: 1px solid var(--md-table-border);
+}
+
+.markdown-body th {
+  background: var(--md-table-head-bg);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.markdown-body tr:nth-child(2n) td {
+  background: var(--md-table-head-bg);
+}
+
+.markdown-body tr:hover td {
+  background: var(--md-selection);
+}
+
+/* 图片 */
+.markdown-body img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  margin: 0.4em auto;
+  display: block;
+}
+
+.markdown-body img + em {
+  display: block;
+  text-align: center;
+  font-size: 0.85em;
+  color: var(--md-fg-faint);
+  margin-top: 0.4em;
+}
+
+/* 链接 */
+.markdown-body a {
+  color: var(--md-link);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  transition: border-color 0.15s ease;
+}
+
+.markdown-body a:hover {
+  border-bottom-color: var(--md-link-hover);
+  color: var(--md-link-hover);
+}
+
+/* 分割线 */
+.markdown-body hr {
+  height: 1px;
+  border: none;
+  background: var(--md-border);
+  margin: 2em auto;
+  width: 100%;
+}
+
+/* 引用代码 */
+.markdown-body strong {
+  font-weight: 650;
+}
+
+/* 脚注 */
+.markdown-body .footnotes {
+  margin-top: 2.5em;
+  padding-top: 1em;
+  border-top: 1px solid var(--md-border);
+  font-size: 0.85em;
+  color: var(--md-fg-weak);
+}
+
+/* mermaid */
+.markdown-body .mermaid-block {
+  margin: 1.2em 0;
+  display: flex;
+  justify-content: center;
+  overflow-x: auto;
+  padding: 0.8em;
+  border: 1px solid var(--md-border);
+  border-radius: 8px;
+  background: var(--md-bg);
+}
+
+.markdown-body .mermaid-block svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.markdown-body .mermaid-error {
+  color: #dc2626;
+  font-size: 0.85em;
+  white-space: pre-wrap;
+  text-align: left;
+}
+
+/* 选中 */
+.markdown-body ::selection {
+  background: var(--md-selection);
+}
+
+/* ===== 代码高亮（hljs 类，跟随主题变量） ===== */
+.markdown-body {
+  --hlj-keyword: #d73a49;
+  --hlj-string: #032f62;
+  --hlj-title: #6f42c1;
+  --hlj-type: #005cc5;
+  --hlj-number: #005cc5;
+  --hlj-attr: #005cc5;
+  --hlj-builtin: #e36209;
+  --hlj-comment: #6a737d;
+  --hlj-meta: #032f62;
+  --hlj-default: #24292f;
+  --hlj-addition-bg: #f0fff4;
+  --hlj-addition-fg: #22863a;
+  --hlj-deletion-bg: #ffeef0;
+  --hlj-deletion-fg: #b31d28;
+}
+
+.markdown-body.dark {
+  --hlj-keyword: #ff7b72;
+  --hlj-string: #a5d6ff;
+  --hlj-title: #d2a8ff;
+  --hlj-type: #ffa657;
+  --hlj-number: #79c0ff;
+  --hlj-attr: #79c0ff;
+  --hlj-builtin: #ffa657;
+  --hlj-comment: #8b949e;
+  --hlj-meta: #ff7b72;
+  --hlj-default: #e6edf3;
+  --hlj-addition-bg: rgba(46, 160, 67, 0.15);
+  --hlj-addition-fg: #7ee787;
+  --hlj-deletion-bg: rgba(248, 81, 73, 0.15);
+  --hlj-deletion-fg: #ffa198;
+}
+
+.markdown-body .hljs {
+  color: var(--hlj-default);
+  background: transparent;
+}
+
+.markdown-body .hljs-keyword,
+.markdown-body .hljs-selector-tag,
+.markdown-body .hljs-subst {
+  color: var(--hlj-keyword);
+}
+
+.markdown-body .hljs-string,
+.markdown-body .hljs-doctag,
+.markdown-body .hljs-regexp {
+  color: var(--hlj-string);
+}
+
+.markdown-body .hljs-title,
+.markdown-body .hljs-section,
+.markdown-body .hljs-selector-id {
+  color: var(--hlj-title);
+}
+
+.markdown-body .hljs-type,
+.markdown-body .hljs-class .hljs-title,
+.markdown-body .hljs-template-tag {
+  color: var(--hlj-type);
+}
+
+.markdown-body .hljs-number,
+.markdown-body .hljs-literal,
+.markdown-body .hljs-symbol,
+.markdown-body .hljs-bullet {
+  color: var(--hlj-number);
+}
+
+.markdown-body .hljs-attr,
+.markdown-body .hljs-variable,
+.markdown-body .hljs-template-variable,
+.markdown-body .hljs-params {
+  color: var(--hlj-attr);
+}
+
+.markdown-body .hljs-built_in,
+.markdown-body .hljs-builtin-name {
+  color: var(--hlj-builtin);
+}
+
+.markdown-body .hljs-comment,
+.markdown-body .hljs-quote {
+  color: var(--hlj-comment);
+  font-style: italic;
+}
+
+.markdown-body .hljs-meta,
+.markdown-body .hljs-meta .hljs-keyword {
+  color: var(--hlj-meta);
+}
+
+.markdown-body .hljs-emphasis {
+  font-style: italic;
+}
+
+.markdown-body .hljs-strong {
+  font-weight: bold;
+}
+
+.markdown-body .hljs-addition {
+  color: var(--hlj-addition-fg);
+  background: var(--hlj-addition-bg);
+}
+
+.markdown-body .hljs-deletion {
+  color: var(--hlj-deletion-fg);
+  background: var(--hlj-deletion-bg);
+}
