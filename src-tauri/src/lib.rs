@@ -912,6 +912,8 @@ pub fn run() {
         .run(|app_handle, event| {
             // macOS「打开方式」/ 双击文件：经 Apple Event 传来文件 URL（非 argv）。
             // 取出文件路径 → 暂存（防冷启动丢事件）+ emit 给前端打开。
+            // RunEvent::Opened 为 macOS 专属变体；Windows 文件经 argv/单实例转发，不走这里。
+            #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = event {
                 use tauri::{Emitter, Manager};
                 for u in urls {
@@ -926,5 +928,7 @@ pub fn run() {
                     }
                 }
             }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app_handle, event);
         });
 }
