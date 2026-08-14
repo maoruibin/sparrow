@@ -91,7 +91,8 @@ Mac uses `⌘`, Windows uses `Ctrl`:
 | :--- | :--- |
 | `⌘/Ctrl+O` | Open file |
 | `⌘/Ctrl+⇧+O` | Open folder |
-| `⌘/Ctrl+N` | New file |
+| `⌘/Ctrl+N` | New window |
+| `⌘/Ctrl+T` | New file |
 | `⌘/Ctrl+S` | Save |
 | `⌘/Ctrl+⇧+S` | Save as |
 | `⌘/Ctrl+E` | Toggle read / edit |

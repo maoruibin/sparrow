@@ -565,6 +565,13 @@ body,
   user-select: none;
 }
 
+.welcome-wing {
+  width: 58px;
+  height: 31px;
+  color: var(--ui-fg-weak);
+  margin-bottom: 2px;
+}
+
 .welcome-logo {
   font-size: 30px;
   font-weight: 700;

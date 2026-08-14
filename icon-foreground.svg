@@ -1,18 +1,8 @@
 <svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <linearGradient id="wing" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#92400E"/>
-      <stop offset="100%" stop-color="#78350F"/>
-    </linearGradient>
-  </defs>
-  <!-- 仅前景麻雀，透明底；整体缩到 ~80% 留出 adaptive 安全区 -->
-  <g transform="translate(256 264) scale(0.82) translate(-256 -264)">
-    <path d="M178 252 Q 110 282 92 322 Q 120 312 150 312 Q 172 312 200 324 Q 188 282 178 252 Z" fill="#FFFBF0"/>
-    <ellipse cx="252" cy="298" rx="104" ry="80" fill="#FFFBF0"/>
-    <circle cx="340" cy="226" r="60" fill="#FFFBF0"/>
-    <path d="M214 256 Q 262 270 300 330 Q 252 352 196 300 Q 200 274 214 256 Z" fill="url(#wing)"/>
-    <path d="M392 242 L 424 260 L 392 276 Z" fill="#92400E"/>
-    <circle cx="356" cy="220" r="10" fill="#44403C"/>
-    <circle cx="359" cy="217" r="3" fill="#FFFBF0"/>
+  <!-- 仅翅膀，透明底（Android adaptive 前景用）；缩到 82% 留安全区 -->
+  <g transform="translate(256 256) scale(0.82) translate(-256 -256)">
+    <path d="M87 295 Q 165 152 256 256 Q 347 152 425 295"
+          fill="none" stroke="#FFFBF0" stroke-width="44"
+          stroke-linecap="round" stroke-linejoin="round"/>
   </g>
 </svg>

@@ -46,6 +46,9 @@ type DialogState =
 
 const MD_EXTS = ["md", "markdown", "mdown", "mkd"];
 
+// 窗口身份：main 负责设置持久化与文档恢复；⌘N 新开的 win-N 窗口纯内存、关了即失
+const isMain = getCurrentWindow().label === "main";
+
 /** 纯文本类扩展名（打开/另存对话框过滤用）；未列出的扩展名只要能 UTF-8 解码也允许打开 */
 const TEXT_EXTS = [
   "txt", "text", "log", "xml", "json", "json5", "jsonc", "yml", "yaml", "toml",
@@ -202,7 +205,8 @@ export default function App() {
       setSettings(s);
       setTheme(s.theme ?? "system");
       setSidebarVisible(s.sidebarVisible ?? false);
-      const paths = (s.openDocs ?? []).filter(Boolean);
+      // 文档 Tab 仅主窗口恢复；新窗口（win-N）从空文档区开始
+      const paths = isMain ? (s.openDocs ?? []).filter(Boolean) : [];
       if (paths.length) {
         try {
           const files = await api.readTextFiles(paths);
@@ -256,7 +260,8 @@ export default function App() {
   const saveSettings = useCallback((next: Partial<Settings>) => {
     setSettings((prev) => {
       const merged = { ...prev, ...next };
-      api.saveSettings(merged);
+      // 仅主窗口落盘：多窗口并发全量写同一 config.json 会互相覆盖
+      if (isMain) api.saveSettings(merged);
       return merged;
     });
   }, []);
@@ -500,6 +505,10 @@ export default function App() {
         setTitle(neighbor?.name ?? null);
       }
       persistDocs(nextDocs, nextActive);
+      // 新窗口关掉最后一个文档后不留空壳窗口（VS Code 行为）；main 保留空状态引导页
+      if (nextDocs.length === 0 && !isMain) {
+        void getCurrentWindow().close();
+      }
     },
     [askConfirm, persistDocs, setTitle]
   );
@@ -727,8 +736,9 @@ export default function App() {
       un2 = await listen<string>("open-file-request", (e) => {
         void openPath(e.payload);
       });
-      // 冷启动缓冲：监听注册后，取出启动期间暂存的待打开文件（macOS「打开方式」唤起）
-      const pending = await api.drainPendingOpenFile();
+      // 冷启动缓冲：监听注册后，取出启动期间暂存的待打开文件（macOS「打开方式」唤起）。
+      // 待开文件只属于 main——新窗口不 drain，避免抢走 main 的冷启动文件。
+      const pending = isMain ? await api.drainPendingOpenFile() : null;
       if (!cancelled && pending) {
         void openPath(pending);
       }
@@ -750,6 +760,9 @@ export default function App() {
       if (!mod) return;
       const key = e.key.toLowerCase();
       if (key === "n") {
+        e.preventDefault();
+        void api.newWindow();
+      } else if (key === "t") {
         e.preventDefault();
         newDoc();
       } else if (key === "o" && e.shiftKey) {
@@ -919,7 +932,8 @@ export default function App() {
       x: rect.right,
       y: rect.bottom + 4,
       items: [
-        { label: "新建文件", kbd: mod() + "N", onClick: newDoc },
+        { label: "新建窗口", kbd: mod() + "N", onClick: () => void api.newWindow() },
+        { label: "新建文件", kbd: mod() + "T", onClick: newDoc },
         { label: "最近文件", kbd: mod() + "P", onClick: () => setShowQuickSwitcher(true) },
         { label: "separator", separator: true, onClick: () => {} },
         {
@@ -1043,7 +1057,7 @@ export default function App() {
               </div>
               <button
                 className="tab-new"
-                title={`新建文件 (${mod()}N)`}
+                title={`新建文件 (${mod()}T)`}
                 aria-label="新建文件"
                 onClick={newDoc}
               >
@@ -1215,6 +1229,9 @@ function WelcomeScreen({
   const recent = recentFiles.slice(0, 8);
   return (
     <div className="welcome" data-tauri-drag-region>
+      <svg className="welcome-wing" viewBox="0 0 120 64" aria-hidden="true">
+        <path d="M6 46 Q 34 8, 60 40 Q 86 8, 114 46" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
       <div className="welcome-logo">麻雀</div>
       <div className="welcome-tag">极简本地 Markdown 阅读器</div>
       <div className="welcome-actions">

@@ -4,6 +4,8 @@ import type { FileContent, FileEntry, ImageRecord, Settings } from "../types";
 export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
+  // ⌘N 新建独立窗口，返回新窗口 label（win-N）
+  newWindow: () => invoke<string>("new_window"),
   openDirectory: (path: string) => invoke<FileEntry>("open_directory", { path }),
   readTextFile: (path: string) => invoke<string>("read_text_file", { path }),
   readTextFiles: (paths: string[]) => invoke<FileContent[]>("read_text_files", { paths }),

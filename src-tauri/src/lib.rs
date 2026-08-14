@@ -619,10 +619,61 @@ fn new_file_in_dir(dir: String, kind: String) -> Result<String, String> {
     }
 }
 
-/// 单实例回调：解析外部唤起传入的 argv（右键新建 / 双击文件），转发给前端。
+/// 创建一个新的独立窗口（多窗口各管各的文档；仅 main 窗口持久化设置）。
+/// label 取现有 win-<n> 最大编号 + 1，窗口配置对齐 tauri.conf.json 里的 main。
+fn spawn_window(app: &tauri::AppHandle) -> Result<String, String> {
+    use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+
+    let mut max = 0;
+    for label in app.webview_windows().keys() {
+        if let Some(n) = label.strip_prefix("win-").and_then(|s| s.parse::<u32>().ok()) {
+            max = max.max(n);
+        }
+    }
+    let label = format!("win-{}", max + 1);
+
+    let builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
+        .title("麻雀 Sparrow")
+        .inner_size(1100.0, 760.0)
+        .min_inner_size(720.0, 500.0);
+
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+
+    builder.build().map_err(|e| e.to_string())?;
+    Ok(label)
+}
+
+#[tauri::command]
+fn new_window(app: tauri::AppHandle) -> Result<String, String> {
+    logged_result!("window.new", None, serde_json::json!({}), spawn_window(&app))
+}
+
+/// 事件路由目标：焦点窗口 → main（若存在）→ 任意存活窗口。
+/// 后台被唤起（Finder 双击文件）时没有任何窗口有焦点，兜底链保证事件不丢。
+fn route_target(app: &tauri::AppHandle) -> String {
+    use tauri::Manager;
+    let windows = app.webview_windows();
+    if let Some((label, _)) = windows.iter().find(|(_, w)| w.is_focused().unwrap_or(false)) {
+        return label.clone();
+    }
+    if windows.contains_key("main") {
+        return "main".to_string();
+    }
+    windows
+        .keys()
+        .next()
+        .cloned()
+        .unwrap_or_else(|| "main".to_string())
+}
+
+/// 单实例回调：解析外部唤起传入的 argv（右键新建 / 双击文件），定向转发给目标窗口。
 #[cfg(desktop)]
 fn handle_single_instance(app: &tauri::AppHandle, argv: Vec<String>) {
     use tauri::{Emitter, Manager};
+    let target = route_target(app);
     let mut kind: Option<String> = None;
     let mut dir: Option<String> = None;
     let mut iter = argv.into_iter().skip(1);
@@ -633,13 +684,13 @@ fn handle_single_instance(app: &tauri::AppHandle, argv: Vec<String>) {
             dir = iter.next();
         } else if !arg.starts_with('-') {
             // 裸文件路径 → 直接打开
-            let _ = app.emit("open-file-request", arg);
+            let _ = app.emit_to(&target, "open-file-request", arg);
         }
     }
     if let (Some(kind), Some(dir)) = (kind, dir) {
-        let _ = app.emit("new-file-request", serde_json::json!({ "kind": kind, "dir": dir }));
+        let _ = app.emit_to(&target, "new-file-request", serde_json::json!({ "kind": kind, "dir": dir }));
     }
-    if let Some(w) = app.get_webview_window("main") {
+    if let Some(w) = app.get_webview_window(&target) {
         let _ = w.show();
         let _ = w.set_focus();
     }
@@ -845,26 +896,34 @@ pub fn run() {
     {
         builder = builder
             .menu(|handle| {
+                // 「新建窗口」不挂菜单加速器：快捷键由前端 keydown 独占，避免双触发开两个窗
                 let markdown = Submenu::with_items(
                     handle,
                     "Markdown",
                     true,
-                    &[&MenuItem::with_id(
-                        handle,
-                        "open-settings",
-                        "设置…",
-                        true,
-                        Some("CmdOrCtrl+,"),
-                    )?],
+                    &[
+                        &MenuItem::with_id(handle, "new-window", "新建窗口", true, None::<&str>)?,
+                        &MenuItem::with_id(
+                            handle,
+                            "open-settings",
+                            "设置…",
+                            true,
+                            Some("CmdOrCtrl+,"),
+                        )?,
+                    ],
                 )?;
                 let menu = Menu::default(handle)?;
                 menu.insert(&markdown, 1)?;
                 Ok(menu)
             })
             .on_menu_event(|app, event| {
+                use tauri::Emitter;
                 if event.id() == "open-settings" {
-                    use tauri::Emitter;
-                    let _ = app.emit("open-settings", ());
+                    let _ = app.emit_to(route_target(app), "open-settings", ());
+                } else if event.id() == "new-window" {
+                    if let Err(e) = spawn_window(app) {
+                        eprintln!("新建窗口失败: {e}");
+                    }
                 }
             });
     }
@@ -881,6 +940,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_settings,
             save_settings,
+            new_window,
             open_directory,
             read_text_file,
             read_text_files,
@@ -916,6 +976,8 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = event {
                 use tauri::{Emitter, Manager};
+                // 定向到目标窗口（冷启动时只有 main，行为不变；多窗口下避免广播重复打开）
+                let target = route_target(app_handle);
                 for u in urls {
                     if let Ok(p) = u.to_file_path() {
                         let s = p.to_string_lossy().to_string();
@@ -924,7 +986,7 @@ pub fn run() {
                                 *g = Some(s.clone());
                             }
                         }
-                        let _ = app_handle.emit("open-file-request", s);
+                        let _ = app_handle.emit_to(&target, "open-file-request", s);
                     }
                 }
             }
