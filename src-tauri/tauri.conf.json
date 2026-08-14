@@ -1,22 +1,25 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "MdLite",
-  "version": "0.0.1",
-  "identifier": "com.gudong.mdlite",
+  "productName": "Sparrow",
+  "version": "1.0.0",
+  "identifier": "name.gudong.sparrow",
   "build": {
     "beforeDevCommand": "pnpm dev",
-    "devUrl": "http://localhost:1420",
+    "devUrl": "http://localhost:1430",
     "beforeBuildCommand": "pnpm build",
     "frontendDist": "../dist"
   },
   "app": {
     "windows": [
       {
-        "title": "MdLite",
+        "title": "麻雀 Sparrow",
         "width": 1100,
         "height": 760,
         "minWidth": 720,
-        "minHeight": 500
+        "minHeight": 500,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "dragDropEnabled": true
       }
     ],
     "security": {
@@ -38,7 +41,23 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": ["md", "markdown", "mdown", "mkd"],
+        "name": "Markdown",
+        "role": "Editor",
+        "rank": "Alternate",
+        "contentTypes": ["net.daringfireball.markdown"]
+      },
+      {
+        "ext": ["txt", "text"],
+        "name": "Plain Text",
+        "role": "Editor",
+        "rank": "Alternate",
+        "contentTypes": ["public.plain-text"]
+      }
     ]
   },
-  "mainBinaryName": "mdlite"
+  "mainBinaryName": "sparrow"
 }

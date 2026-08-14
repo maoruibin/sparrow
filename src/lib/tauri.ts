@@ -1,19 +1,56 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { FileEntry, Settings } from "../types";
+import type { FileContent, FileEntry, ImageRecord, Settings } from "../types";
 
 export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
   openDirectory: (path: string) => invoke<FileEntry>("open_directory", { path }),
   readTextFile: (path: string) => invoke<string>("read_text_file", { path }),
+  readTextFiles: (paths: string[]) => invoke<FileContent[]>("read_text_files", { paths }),
   writeTextFile: (path: string, content: string) =>
     invoke<void>("write_text_file", { path, content }),
-  createTextFile: (parent: string, name: string) =>
-    invoke<string>("create_text_file", { parent, name }),
+  createTextFile: (parent: string, name: string, ext?: string) =>
+    invoke<string>("create_text_file", { parent, name, ext }),
+  isLikelyBinary: (path: string) => invoke<boolean>("is_likely_binary", { path }),
   createDirectory: (parent: string, name: string) =>
     invoke<string>("create_directory", { parent, name }),
   renamePath: (path: string, newName: string) =>
     invoke<string>("rename_path", { path, newName }),
   deletePath: (path: string) => invoke<void>("delete_path", { path }),
   getHomeDir: () => invoke<string>("get_home_dir"),
+  getTempDir: () => invoke<string>("get_temp_dir"),
+  writeBinaryFile: (path: string, dataBase64: string) =>
+    invoke<void>("write_binary_file", { path, dataBase64 }),
+  copyFile: (src: string, dst: string) =>
+    invoke<void>("copy_file", { src, dst }),
+  listImages: () => invoke<ImageRecord[]>("list_images"),
+  deleteImage: (id: string) => invoke<void>("delete_image", { id }),
+  uploadImageToS3: (
+    dataBase64: string,
+    mime: string,
+    fileName: string,
+    sourcePath: string | null
+  ) =>
+    invoke<ImageRecord>("upload_image_to_s3", {
+      dataBase64,
+      mime,
+      fileName,
+      sourcePath,
+    }),
+  testImageHost: () => invoke<string>("test_image_host"),
+  newFileInDir: (dir: string, kind: string) =>
+    invoke<string>("new_file_in_dir", { dir, kind }),
+  installNewFileServices: (types: string[]) =>
+    invoke<void>("install_new_file_services", { types }),
+  uninstallNewFileServices: () => invoke<void>("uninstall_new_file_services"),
+  // macOS「打开方式」冷启动缓冲：取出（并清空）启动期间暂存的待打开文件路径
+  drainPendingOpenFile: () => invoke<string | null>("drain_pending_open_file"),
+  // ===== 行为日志 =====
+  getLogInfo: () =>
+    invoke<{ dir: string | null; today_file: string; keep_days: number; max_entries: number }>(
+      "get_log_info"
+    ),
+  openLogDir: () => invoke<void>("open_log_dir"),
+  readRecentLog: (limit?: number) => invoke<string>("read_recent_log", { limit }),
+  clearLogs: () => invoke<void>("clear_logs"),
 };

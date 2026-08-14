@@ -1,110 +1,277 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { EditorView } from "@codemirror/view";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
-import type { FileEntry, Settings } from "./types";
+import type { DocKind, FileEntry, OpenDoc, Settings } from "./types";
 import { api } from "./lib/tauri";
 import { renderMarkdown, enhanceRendered, scanTaskLines } from "./lib/markdown";
-import markdownCss from "./styles/markdown.css?raw";
 import Sidebar from "./components/Sidebar";
 import Icon from "./components/Icon";
 import ContextMenu, { type MenuItem } from "./components/ContextMenu";
 import MarkdownEditor from "./components/MarkdownEditor";
+import SettingsView from "./components/SettingsView";
+import WindowControls from "./components/WindowControls";
+import { ConfirmDialog, PromptDialog } from "./components/Dialog";
+import QuickSwitcher from "./components/QuickSwitcher";
+import { isMac, isWindows, mod, modShift, basename, dirname } from "./lib/platform";
 import "./App.css";
 
-type Mode = "read" | "edit" | "split";
+type Mode = "read" | "edit";
 type Theme = "system" | "light" | "dark";
 
 interface MenuState {
   x: number;
   y: number;
-  extraItems?: MenuItem[];
+  items?: MenuItem[];
 }
+
+type DialogState =
+  | {
+      kind: "confirm";
+      message: string;
+      confirmText?: string;
+      danger?: boolean;
+      resolve: (v: boolean) => void;
+    }
+  | {
+      kind: "prompt";
+      message: string;
+      defaultValue?: string;
+      placeholder?: string;
+      resolve: (v: string | null) => void;
+    }
+  | null;
+
+const MD_EXTS = ["md", "markdown", "mdown", "mkd"];
+
+/** 纯文本类扩展名（打开/另存对话框过滤用）；未列出的扩展名只要能 UTF-8 解码也允许打开 */
+const TEXT_EXTS = [
+  "txt", "text", "log", "xml", "json", "json5", "jsonc", "yml", "yaml", "toml",
+  "ini", "conf", "cfg", "csv", "tsv", "js", "mjs", "cjs", "ts", "jsx", "tsx",
+  "css", "scss", "sass", "less", "html", "htm", "vue", "svelte", "astro",
+  "py", "go", "rs", "c", "h", "cpp", "cs", "java", "rb", "php", "swift",
+  "sh", "bash", "zsh", "sql", "graphql", "env", "properties", "diff", "patch",
+];
 
 function ext(path: string): string {
   const m = path.match(/\.([^.]+)$/);
   return m ? m[1].toLowerCase() : "";
 }
 
+/** 按扩展名判定文档类型：md 走渲染，其余按纯文本 */
+function kindFromPath(path: string): DocKind {
+  return MD_EXTS.includes(ext(path)) ? "md" : "text";
+}
+
+function suggestFileName(content: string): string {
+  const m = content.match(/^#\s+(.+)/m) || content.match(/^(.+)/m);
+  if (!m) return "未命名";
+  return m[1].trim().replace(/[/\\:*?"<>|]/g, "").slice(0, 60) || "未命名";
+}
+
+const IMAGE_EXT: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "image/svg+xml": "svg",
+  "image/avif": "avif",
+  "image/bmp": "bmp",
+  "image/tiff": "tiff",
+};
+
+function imageExtForMime(type: string): string {
+  return IMAGE_EXT[type.toLowerCase()] ?? "png";
+}
+
+function makeImageName(mime: string): string {
+  const ts = Date.now();
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${ts}-${rand}.${imageExtForMime(mime)}`;
+}
+
+function blobToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const raw = String(reader.result ?? "");
+      const comma = raw.indexOf(",");
+      resolve(comma >= 0 ? raw.slice(comma + 1) : raw);
+    };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+/** 把另存为文档里的麻雀临时图片迁移到目标目录，并把路径改成相对路径 */
+async function relocateTempImages(content: string, targetDir: string): Promise<string> {
+  const tempDir = await api.getTempDir();
+  const prefix = tempDir.endsWith("/") ? tempDir : `${tempDir}/`;
+  if (!content.includes(prefix)) return content;
+
+  const imageRe = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
+  const copied = new Map<string, string>();
+  const replacements: Array<{ from: string; to: string }> = [];
+  let match: RegExpExecArray | null;
+
+  while ((match = imageRe.exec(content))) {
+    const src = match[2];
+    if (!src.startsWith(prefix)) continue;
+    const fileName = src.slice(prefix.length).split("/")[0];
+    if (!fileName) continue;
+    const assetsDir = `${targetDir}/assets`;
+    const dest = `${assetsDir}/${fileName}`;
+    const rel = `assets/${fileName}`;
+    if (!copied.has(src)) {
+      try {
+        await api.copyFile(src, dest);
+        copied.set(src, rel);
+      } catch {
+        continue;
+      }
+    }
+    replacements.push({ from: match[0], to: `![${match[1]}](${rel})` });
+  }
+
+  let result = content;
+  for (const r of replacements) {
+    result = result.split(r.from).join(r.to);
+  }
+  return result;
+}
+
 export default function App() {
   const [settings, setSettings] = useState<Settings>({ recentFiles: [] });
+  const [docs, setDocs] = useState<OpenDoc[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const [root, setRoot] = useState<FileEntry | null>(null);
-  const [currentPath, setCurrentPath] = useState<string | null>(null);
-  const [content, setContent] = useState("");
-  const [mode, setMode] = useState<Mode>("read");
-  const [sidebarVisible, setSidebarVisible] = useState(true);
+  const [sidebarVisible, setSidebarVisible] = useState(false);
   const [theme, setTheme] = useState<Theme>("system");
   const [systemDark, setSystemDark] = useState(false);
   const [html, setHtml] = useState("");
-  const [previewHtml, setPreviewHtml] = useState("");
-  const [dirty, setDirty] = useState(false);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [showQuickSwitcher, setShowQuickSwitcher] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<DialogState>(null);
   const toastTimer = useRef<number | null>(null);
 
   const contentScrollRef = useRef<HTMLDivElement>(null);
   const renderedPathRef = useRef<string | null>(null);
-  const editorScrollerRef = useRef<HTMLDivElement | null>(null);
-  const previewScrollRef = useRef<HTMLDivElement>(null);
-  const previewMdRef = useRef<HTMLDivElement>(null);
-  const syncLockRef = useRef(false);
-
   const mdRef = useRef<HTMLDivElement>(null);
+  const editorViewRef = useRef<EditorView | null>(null);
+
+  const docsRef = useRef<OpenDoc[]>([]);
+  docsRef.current = docs;
+  const activeIdRef = useRef<string | null>(activeId);
+  activeIdRef.current = activeId;
+  const settingsRef = useRef<Settings>(settings);
+  settingsRef.current = settings;
+
+  const active = useMemo(() => docs.find((d) => d.id === activeId) ?? null, [docs, activeId]);
+  const content = active?.content ?? "";
+  const currentPath = active?.path ?? null;
+  const mode: Mode = active?.mode ?? "read";
+  const kind: DocKind = active?.kind ?? "md";
   const contentRef = useRef(content);
   contentRef.current = content;
   const currentPathRef = useRef(currentPath);
   currentPathRef.current = currentPath;
-  const themeRef = useRef(theme);
-  themeRef.current = theme;
 
-  const resolvedTheme: "light" | "dark" = useMemo(() => {
-    if (theme === "system") return systemDark ? "dark" : "light";
-    return theme;
-  }, [theme, systemDark]);
+  const resolvedTheme: "light" | "dark" = useMemo(
+    () => (theme === "system" ? (systemDark ? "dark" : "light") : theme),
+    [theme, systemDark]
+  );
+  const lineNumbersOn = settings.lineNumbers ?? true;
+  const tabSize = settings.tabSize ?? 4;
+  const editorWrap = settings.editorWrap ?? true;
 
-  // 初始化：读设置 + 系统主题监听
+  const setTitle = useCallback((name: string | null) => {
+    getCurrentWindow().setTitle(`${name ?? "麻雀"} — Sparrow`);
+  }, []);
+
+  // 初始化：设置 + 主题 + 恢复上次打开的文档（Tab）
   useEffect(() => {
-    api.getSettings().then((s) => {
+    let cancelled = false;
+    api.getSettings().then(async (s) => {
+      if (cancelled) return;
       setSettings(s);
       setTheme(s.theme ?? "system");
-      setSidebarVisible(s.sidebarVisible ?? true);
+      setSidebarVisible(s.sidebarVisible ?? false);
+      const paths = (s.openDocs ?? []).filter(Boolean);
+      if (paths.length) {
+        try {
+          const files = await api.readTextFiles(paths);
+          if (cancelled) return;
+          const restored: OpenDoc[] = files.map((f) => {
+            const k = kindFromPath(f.path);
+            return {
+              id: f.path,
+              path: f.path,
+              name: basename(f.path),
+              content: f.content,
+              dirty: false,
+              mode: k === "md" ? (s.defaultOpenMode ?? "read") : "edit",
+              kind: k,
+            };
+          });
+          setDocs(restored);
+          const ap =
+            s.activePath && restored.some((d) => d.path === s.activePath)
+              ? s.activePath
+              : restored[0]?.id ?? null;
+          setActiveId(ap);
+        } catch {
+          /* 忽略 */
+        }
+      }
+      // 恢复左侧文件夹树（workspaceDir 独立持久化）
+      if (s.workspaceDir) {
+        try {
+          const tree = await api.openDirectory(s.workspaceDir);
+          if (!cancelled) setRoot(tree);
+        } catch {
+          /* 目录可能已删除/移动，忽略 */
+        }
+      }
     });
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     setSystemDark(mq.matches);
     const listener = (e: MediaQueryListEvent) => setSystemDark(e.matches);
     mq.addEventListener("change", listener);
-    return () => mq.removeEventListener("change", listener);
+    return () => {
+      cancelled = true;
+      mq.removeEventListener("change", listener);
+    };
   }, []);
 
-  // 主题写 DOM
   useEffect(() => {
     document.documentElement.dataset.theme = resolvedTheme;
   }, [resolvedTheme]);
 
-  const saveSettings = useCallback(
-    (next: Partial<Settings>) => {
-      setSettings((prev) => {
-        const merged = { ...prev, ...next };
-        api.saveSettings(merged);
-        return merged;
+  const saveSettings = useCallback((next: Partial<Settings>) => {
+    setSettings((prev) => {
+      const merged = { ...prev, ...next };
+      api.saveSettings(merged);
+      return merged;
+    });
+  }, []);
+
+  const persistDocs = useCallback(
+    (nextDocs: OpenDoc[], nextActiveId: string | null) => {
+      saveSettings({
+        openDocs: nextDocs
+          .map((d) => d.path)
+          .filter((p): p is string => Boolean(p)),
+        activePath: nextDocs.find((d) => d.id === nextActiveId)?.path ?? null,
       });
     },
-    []
+    [saveSettings]
   );
-
-  const toggleSidebar = useCallback(() => {
-    setSidebarVisible((prev) => {
-      const next = !prev;
-      saveSettings({ sidebarVisible: next });
-      return next;
-    });
-  }, [saveSettings]);
-
-  const cycleMode = useCallback(() => {
-    setMode((m) => (m === "read" ? "edit" : m === "edit" ? "split" : "read"));
-  }, []);
 
   const addRecent = useCallback(
     (path: string) => {
@@ -121,144 +288,372 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), 1800);
   }, []);
 
-  const openFile = useCallback(
-    async (path: string) => {
+  const pasteImage = useCallback(
+    async (file: File): Promise<string | null> => {
+      const currentPath = currentPathRef.current;
+      const name = makeImageName(file.type || "image/png");
+      const mime = file.type || "image/png";
+      const imageHost = settingsRef.current.imageHost;
+
       try {
-        const text = await api.readTextFile(path);
-        setCurrentPath(path);
-        setContent(text);
-        setDirty(false);
-        setMode("read");
-        setHtml("");
-        addRecent(path);
-        getCurrentWindow().setTitle(`${path.split("/").pop()} — MdLite`);
+        const base64 = await blobToBase64(file);
+
+        if (imageHost?.enabled) {
+          const record = await api.uploadImageToS3(base64, mime, name, currentPath);
+          return `![](${record.url})`;
+        }
+
+        let savedPath: string;
+        let markdownSrc: string;
+        if (currentPath) {
+          const sep = Math.max(currentPath.lastIndexOf("/"), currentPath.lastIndexOf("\\"));
+          const dir = sep < 0 ? "" : sep === 0 ? "/" : currentPath.slice(0, sep);
+          const assetsDir = dir === "/" ? "/assets" : dir ? `${dir}/assets` : "assets";
+          savedPath = `${assetsDir}/${name}`;
+          markdownSrc = `assets/${name}`;
+        } else {
+          const tempDir = await api.getTempDir();
+          savedPath = `${tempDir}/${name}`;
+          markdownSrc = savedPath;
+        }
+
+        await api.writeBinaryFile(savedPath, base64);
+        return `![](${markdownSrc})`;
       } catch (e) {
-        console.error("打开失败", e);
+        console.error("粘贴图片失败", e);
+        showToast("粘贴图片失败");
+        return null;
       }
     },
-    [addRecent]
+    [showToast]
   );
 
-  const refreshTree = useCallback(async () => {
-    if (!root) return;
-    try {
-      const tree = await api.openDirectory(root.path);
-      setRoot(tree);
-    } catch (e) {
-      console.error("刷新目录失败", e);
-    }
-  }, [root]);
+  // Finder 右键「新建」Quick Action 安装/卸载（仅 macOS 真正生效）
+  const applyNewFileMenu = useCallback(
+    async (patch: Partial<Settings>) => {
+      const merged = { ...settingsRef.current, ...patch };
+      const on = merged.newFileMenuEnabled ?? false;
+      const types = (merged.newFileTypes ?? ["md", "txt"]).filter(
+        (t) => t === "md" || t === "txt"
+      );
+      if (!isMac) return; // Quick Action 仅 macOS，其余平台设置项已隐藏
+      try {
+        if (on && types.length) await api.installNewFileServices(types);
+        else await api.uninstallNewFileServices();
+      } catch (e) {
+        console.error("右键菜单安装失败", e);
+        showToast("Finder 右键菜单更新失败");
+      }
+    },
+    [showToast]
+  );
 
-  const openDirectory = useCallback(
-    async (path?: string) => {
-      let dir = path;
+  // 设置页变更：持久化 + 同步派生 state（主题需同步 resolvedTheme）
+  const updateSettings = useCallback(
+    (patch: Partial<Settings>) => {
+      saveSettings(patch);
+      if (patch.theme) setTheme(patch.theme);
+      if (patch.newFileMenuEnabled !== undefined || patch.newFileTypes !== undefined) {
+        void applyNewFileMenu(patch);
+      }
+    },
+    [saveSettings, applyNewFileMenu]
+  );
+
+  const askConfirm = useCallback(
+    (message: string, opts?: { danger?: boolean; confirmText?: string }) =>
+      new Promise<boolean>((resolve) => {
+        setDialog({
+          kind: "confirm",
+          message,
+          danger: opts?.danger,
+          confirmText: opts?.confirmText,
+          resolve,
+        });
+      }),
+    []
+  );
+
+  const askPrompt = useCallback(
+    (message: string, opts?: { defaultValue?: string; placeholder?: string }) =>
+      new Promise<string | null>((resolve) => {
+        setDialog({
+          kind: "prompt",
+          message,
+          defaultValue: opts?.defaultValue,
+          placeholder: opts?.placeholder,
+          resolve,
+        });
+      }),
+    []
+  );
+
+  const updateActive = useCallback((patch: Partial<OpenDoc>) => {
+    const id = activeIdRef.current;
+    setDocs((ds) => ds.map((d) => (d.id === id ? { ...d, ...patch } : d)));
+  }, []);
+
+  const switchDoc = useCallback(
+    (id: string) => {
+      setActiveId(id);
+      const d = docsRef.current.find((x) => x.id === id);
+      setTitle(d?.name ?? null);
+      persistDocs(docsRef.current, id);
+    },
+    [persistDocs, setTitle]
+  );
+
+  // 打开单个文件 → 开 Tab（已开则切换）
+  const openPath = useCallback(
+    async (path: string, activate = true) => {
+      const existing = docsRef.current.find((d) => d.path === path);
+      if (existing) {
+        if (activate) switchDoc(existing.id);
+        return;
+      }
+      try {
+        if (await api.isLikelyBinary(path)) {
+          showToast("该文件不是文本，无法打开");
+          return;
+        }
+        const text = await api.readTextFile(path);
+        const k = kindFromPath(path);
+        const doc: OpenDoc = {
+          id: path,
+          path,
+          name: basename(path),
+          content: text,
+          dirty: false,
+          mode: k === "md" ? (settingsRef.current.defaultOpenMode ?? "read") : "edit",
+          kind: k,
+        };
+        const nextDocs = [...docsRef.current, doc];
+        setDocs(nextDocs);
+        if (activate) {
+          setActiveId(doc.id);
+          setTitle(doc.name);
+        }
+        persistDocs(nextDocs, activate ? doc.id : activeIdRef.current);
+        addRecent(path);
+      } catch (e) {
+        console.error("打开失败", e);
+        showToast("打开失败：无法读取该文件");
+      }
+    },
+    [switchDoc, persistDocs, setTitle, addRecent, showToast]
+  );
+
+  // 打开文件夹 → 侧边栏显示树（不自动开 Tab）
+  const openFolder = useCallback(
+    async (dirPath?: string): Promise<boolean> => {
+      let dir = dirPath;
       if (!dir) {
         const picked = await openDialog({ directory: true, title: "打开文件夹" });
-        if (!picked || Array.isArray(picked)) return;
+        if (!picked || Array.isArray(picked)) return false;
         dir = picked;
       }
       try {
         const tree = await api.openDirectory(dir);
         setRoot(tree);
+        setSidebarVisible(true);
+        saveSettings({ sidebarVisible: true, workspaceDir: dir });
         addRecent(dir);
-      } catch (e) {
-        console.error("打开文件夹失败", e);
+        return true;
+      } catch {
+        return false; // 不是目录（拖入的是单文件）
       }
     },
-    [addRecent]
+    [saveSettings, addRecent]
+  );
+
+  const refreshTree = useCallback(async () => {
+    if (!root) return;
+    try {
+      setRoot(await api.openDirectory(root.path));
+    } catch (e) {
+      console.error("刷新目录失败", e);
+    }
+  }, [root]);
+
+  const closeDoc = useCallback(
+    async (id: string) => {
+      const doc = docsRef.current.find((d) => d.id === id);
+      if (!doc) return;
+      const hasContent = doc.content.trim().length > 0;
+      if (
+        doc.dirty &&
+        hasContent &&
+        !(await askConfirm(`「${doc.name}」有未保存的修改，关闭将丢失。是否继续？`, {
+          danger: true,
+          confirmText: "关闭",
+        }))
+      )
+        return;
+      const idx = docsRef.current.findIndex((d) => d.id === id);
+      const nextDocs = docsRef.current.filter((d) => d.id !== id);
+      setDocs(nextDocs);
+      let nextActive = activeIdRef.current;
+      if (activeIdRef.current === id) {
+        const neighbor = nextDocs[Math.min(idx, nextDocs.length - 1)];
+        nextActive = neighbor?.id ?? null;
+        setActiveId(nextActive);
+        setTitle(neighbor?.name ?? null);
+      }
+      persistDocs(nextDocs, nextActive);
+    },
+    [askConfirm, persistDocs, setTitle]
   );
 
   const pickFile = useCallback(async () => {
     const picked = await openDialog({
       multiple: false,
-      title: "打开 Markdown",
-      filters: [{ name: "Markdown", extensions: ["md", "markdown", "mdown", "mkd", "txt"] }],
+      title: "打开文件",
+      filters: [
+        { name: "Markdown", extensions: [...MD_EXTS] },
+        { name: "纯文本", extensions: TEXT_EXTS },
+        { name: "所有文件", extensions: ["*"] },
+      ],
     });
     if (!picked || Array.isArray(picked)) return;
-    await openFile(picked);
-  }, [openFile]);
+    await openPath(picked);
+  }, [openPath]);
+
+  const openRecent = useCallback(
+    async (path: string) => {
+      const openedAsDir = await openFolder(path);
+      if (!openedAsDir) await openPath(path);
+    },
+    [openPath, openFolder]
+  );
+
+  const newDoc = useCallback(() => {
+    const id = `untitled-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const kind: DocKind = (settingsRef.current.newFileType ?? "md") === "txt" ? "text" : "md";
+    const doc: OpenDoc = {
+      id,
+      path: null,
+      name: kind === "md" ? "未命名.md" : "未命名.txt",
+      content: "",
+      dirty: false,
+      mode: "edit",
+      kind,
+    };
+    const nextDocs = [...docsRef.current, doc];
+    setDocs(nextDocs);
+    setActiveId(id);
+    setTitle(doc.name);
+    persistDocs(nextDocs, id);
+  }, [persistDocs, setTitle]);
+
+  const saveAs = useCallback(
+    async (title = "另存为") => {
+      const oldId = activeIdRef.current;
+      const activeKind = docsRef.current.find((d) => d.id === oldId)?.kind ?? "md";
+      const fallbackExt = activeKind === "text" ? "txt" : "md";
+      const picked = await saveDialog({
+        title,
+        defaultPath:
+          currentPathRef.current ?? `${suggestFileName(contentRef.current)}.${fallbackExt}`,
+        filters: [
+          { name: "Markdown", extensions: [...MD_EXTS] },
+          { name: "纯文本", extensions: TEXT_EXTS },
+          { name: "所有文件", extensions: ["*"] },
+        ],
+      });
+      if (!picked) return;
+      try {
+        const targetDir = dirname(picked);
+        const contentToWrite = await relocateTempImages(contentRef.current, targetDir);
+        await api.writeTextFile(picked, contentToWrite);
+        setDocs((ds) => {
+          const next = ds.map((d) =>
+            d.id === oldId
+              ? {
+                  ...d,
+                  id: picked,
+                  path: picked,
+                  name: basename(picked),
+                  content: contentToWrite,
+                  dirty: false,
+                }
+              : d
+          );
+          persistDocs(next, picked);
+          return next;
+        });
+        setActiveId(picked);
+        setTitle(basename(picked));
+        showToast("已保存");
+      } catch (e) {
+        console.error("另存为失败", e);
+      }
+    },
+    [persistDocs, setTitle, showToast]
+  );
 
   const saveFile = useCallback(async () => {
     const path = currentPathRef.current;
-    if (!path) return;
+    if (!path) {
+      await saveAs("保存");
+      return;
+    }
     try {
       await api.writeTextFile(path, contentRef.current);
-      setDirty(false);
+      updateActive({ dirty: false });
+      showToast("已保存");
     } catch (e) {
       console.error("保存失败", e);
     }
-  }, []);
+  }, [saveAs, updateActive, showToast]);
 
-  const saveAs = useCallback(async () => {
-    const picked = await saveDialog({
-      title: "另存为",
-      defaultPath: currentPathRef.current ?? "未命名.md",
-      filters: [{ name: "Markdown", extensions: ["md", "markdown"] }],
+  const toggleSource = useCallback(() => {
+    updateActive({ mode: mode === "read" ? "edit" : "read" });
+  }, [updateActive, mode]);
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarVisible((prev) => {
+      const next = !prev;
+      saveSettings({ sidebarVisible: next });
+      return next;
     });
-    if (!picked) return;
-    try {
-      await api.writeTextFile(picked, contentRef.current);
-      setCurrentPath(picked);
-      setDirty(false);
-      addRecent(picked);
-    } catch (e) {
-      console.error("另存为失败", e);
-    }
-  }, [addRecent]);
-
-  const newFile = useCallback(async () => {
-    const base = currentPathRef.current
-      ? currentPathRef.current.substring(0, currentPathRef.current.lastIndexOf("/"))
-      : root?.path;
-    if (!base) return;
-    const name = prompt("新文件名：", "未命名");
-    if (!name) return;
-    try {
-      const path = await api.createTextFile(base, name);
-      setCurrentPath(path);
-      setContent("");
-      setDirty(false);
-      setMode("read");
-      addRecent(path);
-      refreshTree();
-    } catch (e) {
-      console.error("新建失败", e);
-    }
-  }, [root, refreshTree, addRecent]);
+  }, [saveSettings]);
 
   const taskLines = useMemo(() => scanTaskLines(content), [content]);
 
-  // 任务列表勾选：改写源文件对应行并自动保存
-  const toggleTask = useCallback((line: number, checked: boolean) => {
-    setContent((prev) => {
-      const lines = prev.split("\n");
+  const toggleTask = useCallback(
+    (line: number, checked: boolean) => {
+      const path = currentPathRef.current;
+      const cur = contentRef.current;
+      if (!path) return;
+      const lines = cur.split("\n");
       const target = lines[line];
-      if (target === undefined) return prev;
-      const nextLine = target.replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[[ xX]\]/, `$1[${checked ? "x" : " "}]`);
-      if (nextLine === target) return prev;
+      if (target === undefined) return;
+      const nextLine = target.replace(
+        /^(\s*(?:[-*+]|\d+[.)])\s+)\[[ xX]\]/,
+        `$1[${checked ? "x" : " "}]`
+      );
+      if (nextLine === target) return;
       lines[line] = nextLine;
       const next = lines.join("\n");
-      const path = currentPathRef.current;
-      if (path) {
-        api.writeTextFile(path, next).then(() => setDirty(false)).catch(() => setDirty(true));
-      } else {
-        setDirty(true);
-      }
-      return next;
-    });
-  }, []);
+      updateActive({ content: next });
+      api.writeTextFile(path, next).catch(() => updateActive({ dirty: true }));
+    },
+    [updateActive]
+  );
 
-  // 渲染阅读模式（同文档重渲染时保持滚动位置，如勾选任务列表后）
+  // 渲染阅读模式（同文档重渲染保持滚动）；仅 Markdown 走渲染，纯文本直接展示原文
   useEffect(() => {
-    if (mode !== "read") return;
+    if (kind !== "md" || mode !== "read") {
+      setHtml("");
+      return;
+    }
     const path = currentPathRef.current;
-    const fileDir = path ? path.substring(0, path.lastIndexOf("/")) : undefined;
+    const fileDir = path ? dirname(path) : undefined;
     const scrollEl = contentScrollRef.current;
     const prevTop = scrollEl?.scrollTop ?? 0;
     const sameDoc = renderedPathRef.current === path;
     renderedPathRef.current = path;
-    const rendered = renderMarkdown(content, fileDir);
-    setHtml(rendered);
+      setHtml(renderMarkdown(content, fileDir));
     if (sameDoc && scrollEl) {
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
@@ -266,64 +661,18 @@ export default function App() {
         });
       });
     }
-  }, [content, mode]);
+  }, [content, mode, kind]);
 
-  // 分屏模式：内容变化后节流重渲染预览
   useEffect(() => {
-    if (mode !== "split") return;
-    const path = currentPathRef.current;
-    const fileDir = path ? path.substring(0, path.lastIndexOf("/")) : undefined;
-    const timer = window.setTimeout(() => {
-      setPreviewHtml(renderMarkdown(content, fileDir));
-    }, 180);
-    return () => window.clearTimeout(timer);
-  }, [content, mode]);
-
-  // 分屏预览渲染后处理
-  useEffect(() => {
-    if (mode !== "split" || !previewMdRef.current) return;
-    enhanceRendered(previewMdRef.current, resolvedTheme, {
-      taskLines,
-      onTaskToggle: toggleTask,
-      onToast: showToast,
-    });
-  }, [previewHtml, mode, resolvedTheme, taskLines, toggleTask]);
-
-  // 分屏滚动联动（编辑器 ↔ 预览）
-  useEffect(() => {
-    if (mode !== "split") return;
-    const editor = editorScrollerRef.current;
-    const preview = previewScrollRef.current;
-    if (!editor || !preview) return;
-    const sync = (src: HTMLElement, dst: HTMLElement) => {
-      if (syncLockRef.current) return;
-      const max = src.scrollHeight - src.clientHeight;
-      const ratio = max > 0 ? src.scrollTop / max : 0;
-      syncLockRef.current = true;
-      dst.scrollTop = ratio * (dst.scrollHeight - dst.clientHeight);
-      requestAnimationFrame(() => (syncLockRef.current = false));
-    };
-    const onEditorScroll = () => sync(editor, preview);
-    const onPreviewScroll = () => sync(preview, editor);
-    editor.addEventListener("scroll", onEditorScroll, { passive: true });
-    preview.addEventListener("scroll", onPreviewScroll, { passive: true });
-    return () => {
-      editor.removeEventListener("scroll", onEditorScroll);
-      preview.removeEventListener("scroll", onPreviewScroll);
-    };
-  }, [mode]);
-
-  // 渲染后处理：任务列表 + mermaid
-  useEffect(() => {
-    if (mode !== "read" || !mdRef.current) return;
+    if (kind !== "md" || mode !== "read" || !mdRef.current) return;
     enhanceRendered(mdRef.current, resolvedTheme, {
       taskLines,
       onTaskToggle: toggleTask,
       onToast: showToast,
     });
-  }, [html, mode, resolvedTheme, taskLines, toggleTask]);
+  }, [html, mode, kind, resolvedTheme, taskLines, toggleTask, showToast]);
 
-  // 拖拽
+  // 拖拽：文件夹→侧边栏树；单文件→开 Tab
   useEffect(() => {
     const unlisten = getCurrentWebview().onDragDropEvent((event) => {
       if (event.payload.type === "over") {
@@ -332,7 +681,9 @@ export default function App() {
         setDragOver(false);
         const path = event.payload.paths[0];
         if (!path) return;
-        openDirectory(path).catch(() => openFile(path));
+        openFolder(path).then((ok) => {
+          if (!ok) void openPath(path);
+        });
       } else if (event.payload.type === "leave") {
         setDragOver(false);
       }
@@ -340,32 +691,88 @@ export default function App() {
     return () => {
       unlisten.then((fn) => fn());
     };
-  }, [openDirectory, openFile]);
+  }, [openFolder, openPath]);
 
-  // 快捷键
+  // 系统菜单「Markdown → 设置…」事件
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    (async () => {
+      unlisten = await listen("open-settings", () => {
+        if (!cancelled) setShowSettings(true);
+      });
+    })();
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
+
+  // 外部唤起：Finder 右键「新建」(new-file-request) / 双击文件 (open-file-request)
+  useEffect(() => {
+    let un1: (() => void) | undefined;
+    let un2: (() => void) | undefined;
+    let cancelled = false;
+    (async () => {
+      un1 = await listen<{ kind: string; dir: string }>("new-file-request", async (e) => {
+        const { kind, dir } = e.payload;
+        try {
+          const p = await api.newFileInDir(dir, kind);
+          await openPath(p);
+        } catch (err) {
+          console.error("新建失败", err);
+          showToast("新建文件失败");
+        }
+      });
+      un2 = await listen<string>("open-file-request", (e) => {
+        void openPath(e.payload);
+      });
+      // 冷启动缓冲：监听注册后，取出启动期间暂存的待打开文件（macOS「打开方式」唤起）
+      const pending = await api.drainPendingOpenFile();
+      if (!cancelled && pending) {
+        void openPath(pending);
+      }
+      if (cancelled) {
+        un1?.();
+        un2?.();
+      }
+    })();
+    return () => {
+      cancelled = true;
+      un1?.();
+      un2?.();
+    };
+  }, [openPath, showToast]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
       if (!mod) return;
       const key = e.key.toLowerCase();
-      if (key === "o" && e.shiftKey) {
+      if (key === "n") {
         e.preventDefault();
-        openDirectory();
+        newDoc();
+      } else if (key === "o" && e.shiftKey) {
+        e.preventDefault();
+        void openFolder();
       } else if (key === "o") {
         e.preventDefault();
-        pickFile();
-      } else if (key === "n") {
+        void pickFile();
+      } else if (key === "w") {
         e.preventDefault();
-        newFile();
+        if (activeIdRef.current) void closeDoc(activeIdRef.current);
       } else if (key === "s" && e.shiftKey) {
         e.preventDefault();
-        saveAs();
+        void saveAs();
       } else if (key === "s") {
         e.preventDefault();
-        saveFile();
+        void saveFile();
+      } else if (key === "p") {
+        e.preventDefault();
+        setShowQuickSwitcher((s) => !s);
       } else if (key === "e") {
         e.preventDefault();
-        cycleMode();
+        toggleSource();
       } else if (key === "b" && e.shiftKey) {
         e.preventDefault();
         toggleSidebar();
@@ -376,81 +783,119 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [openDirectory, pickFile, newFile, saveFile, saveAs, cycleMode, toggleSidebar]);
+  }, [openFolder, pickFile, closeDoc, saveFile, saveAs, toggleSource, toggleSidebar, newDoc]);
 
-  const fileName = currentPath ? currentPath.split("/").pop()! : "";
-  const wordCount = useMemo(() => {
-    const t = content.replace(/```[\s\S]*?```/g, " ").replace(/[#>*`~\-_\[\]()!|]/g, " ");
-    const cjk = (t.match(/[\u4e00-\u9fff]/g) || []).length;
-    const words = t.split(/\s+/).filter(Boolean).length;
-    return cjk + words;
-  }, [content]);
-
-  // 右键菜单（页面菜单）：按上下文增强（代码块 / 图片）
-  const handleContextMenu = (e: React.MouseEvent) => {
-    if (!currentPath || mode !== "read") return;
-    e.preventDefault();
-    const target = e.target as HTMLElement;
-    const extra: MenuItem[] = [];
-    const codeEl = target.closest("pre code") as HTMLElement | null;
-    if (codeEl) {
-      extra.push({
-        label: "复制代码块内容",
-        onClick: () => {
-          navigator.clipboard.writeText(codeEl.innerText);
-          showToast("已复制代码");
-        },
-      });
-    }
-    const imgEl = target.closest("img") as HTMLImageElement | null;
-    if (imgEl) {
-      extra.push({
-        label: "复制图片地址",
-        onClick: () => {
-          const src = imgEl.dataset.orig || imgEl.currentSrc || imgEl.src;
-          navigator.clipboard.writeText(src);
-          showToast("已复制图片地址");
-        },
-      });
-    }
-    if (extra.length > 0) {
-      extra.push({ label: "separator", separator: true, onClick: () => {} });
-    }
-    setMenu({ x: e.clientX, y: e.clientY, extraItems: extra });
-  };
-
-  const buildStyledHtml = (inner: string) =>
-    `<div class="markdown-body${resolvedTheme === "dark" ? " dark" : ""}" style="max-width:760px;margin:0 auto;padding:24px 28px">${inner}<style>${markdownCss}</style></div>`;
-
-  const copyHtml = async (inner: string, plain: string) => {
-    try {
-      await navigator.clipboard.write([
-        new ClipboardItem({
-          "text/html": new Blob([buildStyledHtml(inner)], { type: "text/html" }),
-          "text/plain": new Blob([plain], { type: "text/plain" }),
-        }),
-      ]);
-    } catch (e) {
-      await navigator.clipboard.writeText(plain);
-    }
-  };
-
-  const copySelectionHtml = async () => {
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed) {
-      showToast("请先选中内容");
+  const copyFromEditor = useCallback(async () => {
+    const view = editorViewRef.current;
+    if (!view) return;
+    const { from, to } = view.state.selection.main;
+    const text = view.state.sliceDoc(from, to);
+    if (!text) {
+      showToast("未选中内容");
       return;
     }
-    const holder = document.createElement("div");
-    holder.appendChild(sel.getRangeAt(0).cloneContents());
-    await copyHtml(holder.innerHTML, sel.toString());
-    showToast("已复制选中内容");
-  };
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast("已复制");
+    } catch {
+      showToast("复制失败");
+    }
+  }, [showToast]);
 
-  const extractPlainText = (h: string) => {
-    const div = document.createElement("div");
-    div.innerHTML = h;
-    return div.innerText;
+  const cutFromEditor = useCallback(async () => {
+    const view = editorViewRef.current;
+    if (!view) return;
+    const { from, to } = view.state.selection.main;
+    const text = view.state.sliceDoc(from, to);
+    if (!text) {
+      showToast("未选中内容");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      view.dispatch({ changes: { from, to, insert: "" } });
+      showToast("已剪切");
+    } catch {
+      showToast("剪切失败");
+    }
+  }, [showToast]);
+
+  const pasteIntoEditor = useCallback(async () => {
+    const view = editorViewRef.current;
+    if (!view) return;
+    try {
+      const text = await navigator.clipboard.readText();
+      const { from, to } = view.state.selection.main;
+      view.dispatch({
+        changes: { from, to, insert: text },
+        selection: { anchor: from + text.length },
+      });
+      view.focus();
+      showToast("已粘贴");
+    } catch {
+      showToast("无法读取剪贴板");
+    }
+  }, [showToast]);
+
+  const copyLineAddress = useCallback(async () => {
+    const path = currentPathRef.current;
+    if (!path) {
+      showToast("请先保存文件");
+      return;
+    }
+    const view = editorViewRef.current;
+    if (!view) return;
+    const { from, to } = view.state.selection.main;
+    const startLine = view.state.doc.lineAt(from).number;
+    const endLine = view.state.doc.lineAt(to).number;
+    const address =
+      startLine === endLine ? `${path}:${startLine}` : `${path}:${startLine}-${endLine}`;
+    try {
+      await navigator.clipboard.writeText(address);
+      showToast("已复制行地址");
+    } catch {
+      showToast("复制失败");
+    }
+  }, [showToast]);
+
+  const copyPath = useCallback(async () => {
+    const path = currentPathRef.current;
+    if (!path) {
+      showToast("文件尚未保存，暂无路径");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(path);
+      showToast("已复制文件路径");
+    } catch {
+      showToast("复制失败");
+    }
+  }, [showToast]);
+
+  const handleContextMenu = (e: React.MouseEvent) => {
+    if (!active) return;
+    e.preventDefault();
+
+    if (mode === "edit") {
+      setMenu({
+        x: e.clientX,
+        y: e.clientY,
+        items: [
+          { label: "剪切", onClick: cutFromEditor },
+          { label: "复制", onClick: copyFromEditor },
+          { label: "粘贴", onClick: pasteIntoEditor },
+          { label: "separator", separator: true, onClick: () => {} },
+          { label: "复制所在行地址", onClick: copyLineAddress },
+        ],
+      });
+      return;
+    }
+
+    setMenu({
+      x: e.clientX,
+      y: e.clientY,
+      items: [{ label: "复制", onClick: copySelectionPlain }],
+    });
   };
 
   const copySelectionPlain = async () => {
@@ -463,147 +908,224 @@ export default function App() {
     showToast("已复制选中文本");
   };
 
-  const copySource = async () => {
-    await navigator.clipboard.writeText(contentRef.current);
-    showToast("已复制 Markdown 源码");
-  };
-
-  const copyPlain = async () => {
-    const div = document.createElement("div");
-    div.innerHTML = html;
-    await navigator.clipboard.writeText(div.innerText);
-    showToast("已复制纯文本");
-  };
-
-  const menuItems = [
-    { label: "复制 Markdown 源码", onClick: copySource },
-    { label: "复制纯文本", onClick: copyPlain },
-    { label: "复制选中内容（带样式）", onClick: copySelectionHtml },
-    { label: "复制选中内容（纯文本）", onClick: copySelectionPlain },
-    { label: "复制全文 HTML（带样式）", onClick: () => copyHtml(html, extractPlainText(html)) },
-    { label: "separator", separator: true, onClick: () => {} },
-    { label: "切换模式（阅读 / 编辑 / 分屏）", kbd: "⌘E", onClick: cycleMode },
-    { label: "在 Finder 中显示", onClick: () => revealInFinder(currentPath) },
-  ];
-
   const revealInFinder = (path: string | null) => {
     if (!path) return;
     import("@tauri-apps/plugin-opener").then(({ revealItemInDir }) => revealItemInDir(path));
   };
 
+  const openMoreMenu = (e: React.MouseEvent) => {
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setMenu({
+      x: rect.right,
+      y: rect.bottom + 4,
+      items: [
+        { label: "新建文件", kbd: mod() + "N", onClick: newDoc },
+        { label: "最近文件", kbd: mod() + "P", onClick: () => setShowQuickSwitcher(true) },
+        { label: "separator", separator: true, onClick: () => {} },
+        {
+          label: mode === "read" ? "查看源码" : "返回预览",
+          kbd: mod() + "E",
+          onClick: toggleSource,
+        },
+        { label: "separator", separator: true, onClick: () => {} },
+        { label: "打开文件", kbd: mod() + "O", onClick: pickFile },
+        { label: "打开文件夹", kbd: modShift() + "O", onClick: () => void openFolder() },
+        { label: "separator", separator: true, onClick: () => {} },
+        { label: "设置", kbd: mod() + ",", onClick: () => setShowSettings(true) },
+        { label: "separator", separator: true, onClick: () => {} },
+        {
+          label: "关闭文档",
+          kbd: mod() + "W",
+          onClick: () => {
+            if (activeId) void closeDoc(activeId);
+          },
+        },
+        { label: "保存", kbd: mod() + "S", onClick: saveFile },
+        { label: "另存为", kbd: modShift() + "S", onClick: () => saveAs() },
+      ],
+    });
+  };
+
+  const charCount = content.length;
+  const wordCount = useMemo(() => {
+    const t = content.replace(/```[\s\S]*?```/g, " ").replace(/[#>*`~\-_\[\]()!|]/g, " ");
+    const cjk = (t.match(/[\u4e00-\u9fff]/g) || []).length;
+    const words = t.split(/\s+/).filter(Boolean).length;
+    return cjk + words;
+  }, [content]);
+
   return (
     <div className={`app${dragOver ? " dragging" : ""}`}>
+      {/* 窗口级标题栏：Mac 红绿灯留白 + 居中文档名 + 右侧按钮；Windows 自绘窗口控制键 */}
+      <div
+        className="titlebar"
+        data-tauri-drag-region
+        onDoubleClick={
+          isWindows
+            ? (e) => {
+                // 双击标题栏空白处最大化/还原（Mac 系统自带）
+                if ((e.target as HTMLElement).hasAttribute("data-tauri-drag-region")) {
+                  void getCurrentWindow().toggleMaximize();
+                }
+              }
+            : undefined
+        }
+      >
+        {isMac && <div className="tb-spacer" data-tauri-drag-region />}
+        <div className="tb-title">{active?.name ?? "麻雀"}</div>
+        <div className="tb-actions">
+          {active && (
+            <button
+              className="tb-toggle"
+              title={mode === "read" ? `编辑 (${mod()}E)` : kind === "text" ? `查看 (${mod()}E)` : `预览 (${mod()}E)`}
+              aria-label={mode === "read" ? "编辑" : kind === "text" ? "查看" : "预览"}
+              onClick={toggleSource}
+            >
+              <Icon name={mode === "read" ? "pencil" : "eye"} size={14} />
+              <span>{mode === "read" ? "编辑" : kind === "text" ? "查看" : "预览"}</span>
+            </button>
+          )}
+          <button
+            className={`tb-icon${sidebarVisible ? " active" : ""}`}
+            title={`侧边栏 (${modShift()}B)`}
+            aria-label="侧边栏"
+            onClick={toggleSidebar}
+          >
+            <Icon name="panel" size={16} />
+          </button>
+          <button className="tb-icon" title="更多" aria-label="更多" onClick={openMoreMenu}>
+            <Icon name="more" size={16} />
+          </button>
+        </div>
+        {isWindows && <WindowControls />}
+      </div>
+
       <div className="app-body">
         {sidebarVisible && (
           <Sidebar
             root={root}
             currentPath={currentPath}
-            onOpenFile={openFile}
-            onOpenDir={() => openDirectory()}
+            onOpenFile={(p) => void openPath(p)}
+            onOpenDir={() => void openFolder()}
             onRefresh={refreshTree}
             onTreeChanged={refreshTree}
-            onReveal={revealInFinder}
+            onReveal={(p) => revealInFinder(p)}
+            askConfirm={askConfirm}
+            askPrompt={askPrompt}
+            onToast={showToast}
           />
         )}
         <div className="content" onContextMenu={handleContextMenu}>
-          <div className="content-toolbar">
-            <button
-              className={`toolbar-btn icon${sidebarVisible ? " active" : ""}`}
-              title="侧边栏 (⌘⇧B)"
-              onClick={toggleSidebar}
-            >
-              <Icon name="panel" size={14} />
-            </button>
-            <span className="file-name">{fileName || "MdLite"}</span>
-            {currentPath && (
-              <span className="file-meta">
-                {mode === "read" ? "阅读" : mode === "edit" ? "编辑" : "分屏"}
-                {dirty ? " · 未保存" : ""} · {wordCount} 字
-              </span>
-            )}
-            <button className="toolbar-btn" title="新建文件 (⌘N)" onClick={newFile}>
-              <Icon name="plus" size={13} />
-              新建
-            </button>
-            {currentPath && (
-              <div className="toolbar-seg">
-                {(["read", "edit", "split"] as Mode[]).map((m) => (
-                  <button
-                    key={m}
-                    className={`seg-btn${mode === m ? " active" : ""}`}
-                    title={m === "read" ? "阅读模式" : m === "edit" ? "源码编辑" : "分屏实时预览"}
-                    onClick={() => setMode(m)}
+          {docs.length > 0 && (
+            <div className="tabbar">
+              <div className="tabbar-tabs">
+                {docs.map((d) => (
+                  <div
+                    key={d.id}
+                    className={`tab${d.id === activeId ? " active" : ""}`}
+                    title={d.path ?? ""}
+                    onClick={() => switchDoc(d.id)}
                   >
-                    {m === "read" ? "阅读" : m === "edit" ? "编辑" : "分屏"}
-                  </button>
+                    <span className="tab-name">{d.name}</span>
+                    {d.dirty && <span className="tab-dot" />}
+                    <button
+                      className="tab-close"
+                      title="关闭"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void closeDoc(d.id);
+                      }}
+                    >
+                      <Icon name="close" size={11} />
+                    </button>
+                  </div>
                 ))}
               </div>
-            )}
-            {dirty && (
-              <button className="toolbar-btn active" title="保存 (⌘S)" onClick={saveFile}>
-                保存
+              <button
+                className="tab-new"
+                title={`新建文件 (${mod()}N)`}
+                aria-label="新建文件"
+                onClick={newDoc}
+              >
+                <Icon name="plus" size={14} />
               </button>
-            )}
-            <button
-              className="toolbar-btn"
-              title="主题"
-              onClick={() => {
-                const order: Theme[] = ["system", "light", "dark"];
-                const idx = order.indexOf(theme);
-                const next = order[(idx + 1) % order.length];
-                setTheme(next);
-                saveSettings({ theme: next });
-              }}
-            >
-              <Icon name={theme === "system" ? "monitor" : theme === "light" ? "sun" : "moon"} size={14} />
-            </button>
-          </div>
+            </div>
+          )}
 
-          {currentPath ? (
-            mode === "read" ? (
-              <div className="content-scroll" ref={contentScrollRef}>
-                <div className={`md-container markdown-body${resolvedTheme === "dark" ? " dark" : ""}`} ref={mdRef} dangerouslySetInnerHTML={{ __html: html }} />
-              </div>
-            ) : mode === "split" ? (
-              <div className="split-view">
-                <div className="split-editor">
+          <div className="content-main">
+            {active ? (
+              kind === "text" ? (
+                mode === "read" ? (
+                  <div className="content-scroll">
+                    <pre className={`plain-view${settings.plainTextWrap ?? true ? "" : " nowrap"}`}>
+                      {content}
+                    </pre>
+                  </div>
+                ) : (
                   <MarkdownEditor
                     value={content}
                     theme={resolvedTheme}
-                    onChange={(v) => {
-                      setContent(v);
-                      setDirty(true);
-                    }}
-                    onScroller={(el) => (editorScrollerRef.current = el)}
+                    language="text"
+                    editorRef={editorViewRef}
+                    showLineNumbers={lineNumbersOn}
+                    tabSize={tabSize}
+                    wrap={editorWrap}
+                    onChange={(v) => updateActive({ content: v, dirty: true })}
                   />
-                </div>
-                <div className="split-preview" ref={previewScrollRef}>
+                )
+              ) : mode === "read" ? (
+                <div className="content-scroll" ref={contentScrollRef}>
                   <div
                     className={`md-container markdown-body${resolvedTheme === "dark" ? " dark" : ""}`}
-                    ref={previewMdRef}
-                    dangerouslySetInnerHTML={{ __html: previewHtml }}
+                    ref={mdRef}
+                    dangerouslySetInnerHTML={{ __html: html }}
                   />
                 </div>
-              </div>
+              ) : (
+                <MarkdownEditor
+                  value={content}
+                  theme={resolvedTheme}
+                  editorRef={editorViewRef}
+                  showLineNumbers={lineNumbersOn}
+                  tabSize={tabSize}
+                  wrap={editorWrap}
+                  onChange={(v) => updateActive({ content: v, dirty: true })}
+                  onPasteImage={pasteImage}
+                />
+              )
             ) : (
-              <MarkdownEditor
-                value={content}
-                theme={resolvedTheme}
-                onChange={(v) => {
-                  setContent(v);
-                  setDirty(true);
-                }}
+              <WelcomeScreen
+                onNewFile={newDoc}
+                onOpenFile={pickFile}
+                onOpenDir={() => void openFolder()}
+                recentFiles={settings.recentFiles ?? []}
+                onOpenRecent={(p) => void openRecent(p)}
               />
-            )
-          ) : (
-            <div className="empty-state">
-              <div className="big-icon">
-                <Icon name="book" size={32} />
-              </div>
-              <div className="tip">
-                拖拽 <kbd>.md</kbd> 文件或文件夹到窗口<br />
-                或按 <kbd>⌘O</kbd> 打开文件 · <kbd>⌘⇧O</kbd> 打开文件夹
-              </div>
+            )}
+          </div>
+
+          {active && (
+            <div className="statusbar">
+              <span
+                className="sb-path"
+                title={currentPath ? "点击复制路径" : ""}
+                role="button"
+                tabIndex={currentPath ? 0 : -1}
+                onClick={copyPath}
+                onKeyDown={(e) => {
+                  if (currentPath && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    void copyPath();
+                  }
+                }}
+              >
+                {currentPath ?? ""}
+              </span>
+              <span className="sb-info">
+                {kind === "text"
+                  ? mode === "read" ? "查看" : "编辑"
+                  : mode === "read" ? "阅读" : "源码"} · {wordCount} 字 · {charCount} 字符
+              </span>
             </div>
           )}
         </div>
@@ -613,23 +1135,63 @@ export default function App() {
         <ContextMenu
           x={menu.x}
           y={menu.y}
-          items={[...(menu.extraItems ?? []), ...menuItems]}
+          items={menu.items ?? []}
           onClose={() => setMenu(null)}
+        />
+      )}
+
+      {showQuickSwitcher && (
+        <QuickSwitcher
+          recentFiles={settings.recentFiles ?? []}
+          onOpen={(path) => {
+            setShowQuickSwitcher(false);
+            void openRecent(path);
+          }}
+          onClose={() => setShowQuickSwitcher(false)}
         />
       )}
 
       {toast && <div className="toast">{toast}</div>}
 
+      {dialog?.kind === "confirm" && (
+        <ConfirmDialog
+          message={dialog.message}
+          danger={dialog.danger}
+          confirmText={dialog.confirmText}
+          onConfirm={() => {
+            dialog.resolve(true);
+            setDialog(null);
+          }}
+          onClose={() => {
+            dialog.resolve(false);
+            setDialog(null);
+          }}
+        />
+      )}
+      {dialog?.kind === "prompt" && (
+        <PromptDialog
+          message={dialog.message}
+          defaultValue={dialog.defaultValue}
+          placeholder={dialog.placeholder}
+          onConfirm={(v) => {
+            dialog.resolve(v);
+            setDialog(null);
+          }}
+          onClose={() => {
+            dialog.resolve(null);
+            setDialog(null);
+          }}
+        />
+      )}
+
       {showSettings && (
-        <SettingsPanel
-          theme={theme}
-          recentFiles={settings.recentFiles}
-          onTheme={setTheme}
+        <SettingsView
+          settings={settings}
+          onChange={updateSettings}
           onClose={() => setShowSettings(false)}
           onOpenRecent={async (path) => {
-            const e = ext(path);
-            if (e) await openFile(path);
-            else await openDirectory(path);
+            setShowSettings(false);
+            await openRecent(path);
           }}
         />
       )}
@@ -637,51 +1199,61 @@ export default function App() {
   );
 }
 
-function SettingsPanel({
-  theme,
-  recentFiles,
-  onTheme,
-  onClose,
+function WelcomeScreen({
+  onNewFile,
+  onOpenFile,
+  onOpenDir,
+  recentFiles = [],
   onOpenRecent,
 }: {
-  theme: Theme;
-  recentFiles: string[];
-  onTheme: (t: Theme) => void;
-  onClose: () => void;
+  onNewFile: () => void;
+  onOpenFile: () => void;
+  onOpenDir: () => void;
+  recentFiles?: string[];
   onOpenRecent: (path: string) => void;
 }) {
+  const recent = recentFiles.slice(0, 8);
   return (
-    <div className="modal-mask" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-title">设置</div>
-        <div className="modal-section">主题</div>
-        <div className="theme-options">
-          {(["system", "light", "dark"] as Theme[]).map((t) => (
-            <button
-              key={t}
-              className={`theme-option${theme === t ? " active" : ""}`}
-              onClick={() => onTheme(t)}
-            >
-              {t === "system" ? "跟随系统" : t === "light" ? "亮色" : "暗色"}
-            </button>
-          ))}
-        </div>
-        <div className="modal-section">最近打开</div>
-        <div className="recent-list">
-          {recentFiles.length === 0 && <div className="recent-empty">暂无记录</div>}
-          {recentFiles.map((p) => (
-            <div key={p} className="recent-item" onClick={() => onOpenRecent(p)} title={p}>
-              {p.split("/").pop()}
-              <span className="recent-path">{p}</span>
-            </div>
-          ))}
-        </div>
-        <div className="modal-footer">
-          <button className="toolbar-btn" onClick={onClose}>
-            关闭
-          </button>
-        </div>
+    <div className="welcome" data-tauri-drag-region>
+      <div className="welcome-logo">麻雀</div>
+      <div className="welcome-tag">极简本地 Markdown 阅读器</div>
+      <div className="welcome-actions">
+        <button className="welcome-btn primary" onClick={onNewFile}>
+          <Icon name="plus" size={15} />
+          <span>新建文件</span>
+          <kbd>{mod()}N</kbd>
+        </button>
+        <button className="welcome-btn secondary" onClick={onOpenFile}>
+          <Icon name="file" size={15} />
+          <span>打开文件</span>
+          <kbd>{mod()}O</kbd>
+        </button>
+        <button className="welcome-btn ghost" onClick={onOpenDir}>
+          <Icon name="folder" size={15} />
+          <span>打开文件夹</span>
+          <kbd>{modShift()}O</kbd>
+        </button>
       </div>
+      {recent.length > 0 && (
+        <div className="welcome-recent">
+          <div className="welcome-recent-title">最近打开</div>
+          <div className="welcome-recent-list">
+            {recent.map((p) => (
+              <button
+                key={p}
+                className="welcome-recent-item"
+                title={p}
+                onClick={() => onOpenRecent(p)}
+              >
+                <Icon name={ext(p) ? "file" : "folder"} size={13} />
+                <span className="welcome-recent-name">{basename(p)}</span>
+                <span className="welcome-recent-path">{p}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="welcome-hint">也可拖拽任意文本文件或文件夹到窗口</div>
     </div>
   );
 }

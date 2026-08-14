@@ -3,3 +3,12 @@ dist
 src-tauri/target
 src-tauri/gen/schemas
 .DS_Store
+
+# 个人 AI / 编辑器配置（不入库）
+.mcp.json
+.claude/
+.zcode/
+opencode.json
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+graft/

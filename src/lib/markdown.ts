@@ -64,19 +64,21 @@ md.renderer.rules.fence = (tokens, idx, options, env, self) => {
   return rendered;
 };
 
-// 本地图片路径 → Tauri asset URL（同步实现，路径规范化只处理 POSIX）
+// 本地图片路径 → Tauri asset URL（同步实现，兼容 POSIX 与 Windows 盘符路径）
 function resolveImagePath(src: string, fileDir?: string): string | null {
   let abs: string;
-  if (src.startsWith("/")) {
-    abs = src;
+  if (/^([a-zA-Z]:)?[\\/]/.test(src)) {
+    abs = src; // 绝对路径：POSIX / 开头或 Windows 盘符
   } else if (fileDir) {
-    abs = fileDir.endsWith("/") ? fileDir + src : fileDir + "/" + src;
+    abs = /[\\/]$/.test(fileDir) ? fileDir + src : fileDir + "/" + src;
   } else {
     return null;
   }
-  // normalize: 处理 ./ ../ 与重复斜杠
+  // normalize: 处理 ./ ../ 与重复斜杠；统一为 / 分隔
+  const posix = abs.replace(/\\/g, "/");
+  const drive = posix.match(/^[a-zA-Z]:/)?.[0];
   const parts: string[] = [];
-  for (const seg of abs.split("/")) {
+  for (const seg of posix.split("/")) {
     if (seg === "" || seg === ".") continue;
     if (seg === "..") {
       parts.pop();
@@ -84,7 +86,8 @@ function resolveImagePath(src: string, fileDir?: string): string | null {
       parts.push(seg);
     }
   }
-  return "/" + parts.join("/");
+  const joined = parts.filter((s) => s !== drive).join("/");
+  return drive ? `${drive}/${joined}` : `/${joined}`;
 }
 
 const defaultImage = md.renderer.rules.image!;
@@ -100,9 +103,9 @@ md.renderer.rules.image = (tokens, idx, options, env: MarkdownEnv, self) => {
   }
   token.attrSet("loading", "lazy");
   const imgHtml = defaultImage(tokens, idx, options, env, self);
-  const title = token.attrGet("title");
-  if (title) {
-    return `<figure>${imgHtml}<figcaption>${md.utils.escapeHtml(title)}</figcaption></figure>`;
+  const caption = token.attrGet("title") || token.attrGet("alt");
+  if (caption) {
+    return `<figure>${imgHtml}<figcaption>${md.utils.escapeHtml(caption)}</figcaption></figure>`;
   }
   return imgHtml;
 };
@@ -246,6 +249,26 @@ function enhanceCodeBlocks(root: HTMLElement, opts?: EnhanceOptions) {
 }
 
 let mermaidPromise: Promise<typeof import("mermaid")> | null = null;
+const mermaidCache = new Map<string, string>();
+let mermaidTheme: "light" | "dark" | null = null;
+
+/** 缓存占位前缀：存缓存时把随机 id 前缀归一，插入 DOM 时再换回唯一前缀，避免重复 id */
+const MERMAID_CACHE_PREFIX = "mermaid-cache";
+
+/** mermaid 渲染结果缓存：同一段代码只渲染一次，SVG 内 id 前缀换掉避免冲突 */
+function cachedMermaidSvg(code: string, theme: "light" | "dark"): string | null {
+  return mermaidCache.get(`${theme}\n${code}`) ?? null;
+}
+
+function storeMermaidSvg(code: string, theme: "light" | "dark", svg: string, idPrefix: string) {
+  if (mermaidCache.size > 100) {
+    const oldest = mermaidCache.keys().next().value;
+    if (oldest !== undefined) mermaidCache.delete(oldest);
+  }
+  // 归一化：把随机 id 前缀（含 url(#) 引用）换成固定占位，避免多实例重复 id
+  const normalized = svg.replaceAll(idPrefix, MERMAID_CACHE_PREFIX);
+  mermaidCache.set(`${theme}\n${code}`, normalized);
+}
 
 async function renderMermaid(root: HTMLElement, theme: "light" | "dark") {
   const blocks = Array.from(root.querySelectorAll<HTMLElement>(".mermaid-block"));
@@ -254,17 +277,28 @@ async function renderMermaid(root: HTMLElement, theme: "light" | "dark") {
     mermaidPromise = import("mermaid");
   }
   const mermaid = await mermaidPromise;
-  mermaid.default.initialize({
-    startOnLoad: false,
-    securityLevel: "strict",
-    theme: theme === "dark" ? "dark" : "default",
-    fontFamily: "inherit",
-  });
+  if (mermaidTheme !== theme) {
+    mermaid.default.initialize({
+      startOnLoad: false,
+      securityLevel: "strict",
+      theme: theme === "dark" ? "dark" : "default",
+      fontFamily: "inherit",
+    });
+    mermaidTheme = theme;
+  }
   for (const block of blocks) {
     const code = decodeURIComponent(block.dataset.code || "");
-    const id = `mermaid-${Math.random().toString(36).slice(2, 10)}`;
+    const cached = cachedMermaidSvg(code, theme);
+    if (cached) {
+      const uid = Math.random().toString(36).slice(2, 10);
+      block.innerHTML = cached.replace(new RegExp(MERMAID_CACHE_PREFIX, "g"), `mermaid-${uid}`);
+      continue;
+    }
+    const uid = Math.random().toString(36).slice(2, 10);
+    const id = `mermaid-${uid}`;
     try {
       const { svg } = await mermaid.default.render(id, code);
+      storeMermaidSvg(code, theme, svg, id);
       block.innerHTML = svg;
     } catch (e) {
       block.innerHTML = `<pre class="mermaid-error">图表渲染失败：${md.utils.escapeHtml(String(e))}</pre>`;

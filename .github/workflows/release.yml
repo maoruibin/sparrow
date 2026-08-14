@@ -1,0 +1,89 @@
+name: Release
+
+# 双平台打包发布：推 v* tag → macOS(aarch64 + x86_64) + Windows(x64) 并行构建，
+# 统一汇聚到同一个 GitHub Release（草稿）。workflow_dispatch 仅构建，不上传 Release。
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Apple Silicon 原生构建（macos-14 = M 系列芯片）
+          - platform: macos-14
+            target: aarch64-apple-darwin
+            label: mac-arm64
+          # Intel 原生构建（macos-13 = x86_64）
+          - platform: macos-13
+            target: x86_64-apple-darwin
+            label: mac-x64
+          # Windows x64（NSIS 安装包，免管理员）
+          - platform: windows-latest
+            target: x86_64-pc-windows-msvc
+            label: windows-x64
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend deps
+        run: pnpm install --frozen-lockfile
+
+      # tag 触发：构建并上传到对应 Release（草稿）
+      - name: Build & publish to Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "麻雀 Sparrow ${{ github.ref_name }}"
+          releaseDraft: true
+          prerelease: false
+          args: --target ${{ matrix.target }}
+
+      # 手动触发：只构建，不碰 Release（验证流水线用）
+      - name: Build only
+        if: github.event_name == 'workflow_dispatch'
+        run: pnpm tauri build --target ${{ matrix.target }}
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sparrow-${{ matrix.label }}
+          path: |
+            src-tauri/target/${{ matrix.target }}/release/bundle/**/*.dmg
+            src-tauri/target/${{ matrix.target }}/release/bundle/**/*.exe
+            src-tauri/target/${{ matrix.target }}/release/bundle/**/*.msi
+          if-no-files-found: warn

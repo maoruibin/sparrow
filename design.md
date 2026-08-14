@@ -1,14 +1,13 @@
-# MdLite 设计规范（Design Spec）
+# 麻雀 Sparrow 设计规范（Design Spec）
 
 > 版本：0.1 · 2026-08-11
-> 适用范围：MdLite 所有 UI 设计、AI 生成界面、后续迭代都必须遵守本规范。
-> 共享基础：[app-standard/design/foundation.md](../../../ReKnowledge/app-standard/design/foundation.md)
-> 颜色/字体/间距/圆角/图标/动效 token 一律以共享基础为准，本文件只写 App 差异。
-> 校验方式：设计完成后对照「第 5 节 检查清单」逐项自检；AI 改 UI 前先读本文件 + foundation.md。
+> 适用范围：麻雀 Sparrow 所有 UI 设计、AI 生成界面、后续迭代都必须遵守本规范。
+> 颜色/字体/间距/圆角/图标/动效 token 以本文件 + `src/App.css`、`src/styles/markdown.css` 内的 CSS 变量为准。
+> 校验方式：设计完成后对照「第 5 节 检查清单」逐项自检；改 UI 前先读本文件。
 
 ## 1. 产品定位
 
-MdLite 是面向 macOS 的本地 Markdown 阅读器，核心是「把渲染这件事做好」：清亮、极简、低内存、高性能。它不是一个编辑器平台，不追求功能堆叠——拖进来、读起来、能顺手改，就够了。
+麻雀 Sparrow 是面向 macOS 的本地 Markdown 阅读器，核心是「把渲染这件事做好」：清亮、极简、低内存、高性能。麻雀虽小，五脏俱全——但它不是一个编辑器平台，不追求功能堆叠。拖进来、读起来、能顺手改，就够了。
 
 ## 2. 设计原则
 
@@ -84,6 +83,20 @@ MdLite 是面向 macOS 的本地 Markdown 阅读器，核心是「把渲染这�
 - 用词简短、口语化、不堆术语。
 - 空状态：图标 + 一句引导（如「拖拽 .md 文件或文件夹到窗口」）。
 - 按钮文案动词开头：新建、保存、打开、刷新。
+
+## 4.5 Windows 平台差异
+
+同一份设计规范，跨平台差异集中约定如下（判断统一走 `src/lib/platform.ts`，UI 分支用 `html.platform-windows` class）：
+
+| 差异点 | macOS | Windows |
+| :--- | :--- | :--- |
+| 标题栏 | 系统 Overlay + 红绿灯（左侧 76px 留白） | 无边框自绘：最小化/最大化/关闭三键在右侧（`WindowControls.tsx`，44px 宽、hover `--ui-hover`、关闭 hover `--ui-danger`），双击标题栏最大化 |
+| 字体 | 系统字体（-apple-system） | 内置 MiSans（unicode-range 分片，仅 Windows 注入 CSS），兜底 Segoe UI / 微软雅黑 |
+| 快捷键标签 | `⌘` / `⌘⇧`（`mod()` / `modShift()`） | `Ctrl+` / `Ctrl+Shift+`（逻辑层两者始终等价） |
+| 文件管理器文案 | 「在 Finder 中显示」 | 「在资源管理器中显示」 |
+| 菜单栏 | 系统菜单（Markdown 菜单） | 不挂原生菜单，右键菜单 + 快捷键覆盖 |
+| Finder 右键「新建」 | 支持（Quick Action） | 不支持，设置项隐藏 |
+| 字体渲染补偿 | — | `.platform-windows` 分支预留（字重/字距微调，真机验证后定值） |
 
 ## 5. 检查清单
 

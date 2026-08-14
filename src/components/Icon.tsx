@@ -1,5 +1,5 @@
 /**
- * MdLite 统一线性图标。
+ * 麻雀 Sparrow 统一线性图标。
  * 规范：viewBox 0 0 16 16、stroke-width 1.3、圆角端点、无填充。
  * 业务代码只按语义取用，样式统一走 currentColor。
  */
@@ -13,7 +13,18 @@ type IconName =
   | "moon"
   | "monitor"
   | "plus"
-  | "panel";
+  | "panel"
+  | "pencil"
+  | "eye"
+  | "more"
+  | "close"
+  | "search"
+  | "image"
+  | "arrowLeft"
+  | "winMinimize"
+  | "winMaximize"
+  | "winRestore"
+  | "log";
 
 const PATHS: Record<IconName, string[]> = {
   folder: [
@@ -39,6 +50,20 @@ const PATHS: Record<IconName, string[]> = {
   monitor: ["M1.8 2.8h12.4a1 1 0 0 1 1 1v7.6a1 1 0 0 1-1 1H1.8a1 1 0 0 1-1-1V3.8a1 1 0 0 1 1-1z", "M5.8 14.6h4.4M8 14.6v-3.2"],
   plus: ["M8 3.5v9M3.5 8h9"],
   panel: ["M2.5 2.8h11a1 1 0 0 1 1 1v8.4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V3.8a1 1 0 0 1 1-1z", "M6 2.8v10.4"],
+  pencil: ["M3 10.5 10 3.5l2.5 2.5L5.5 13z", "M3 10.5 2 14l3.5-1", "M9 4.5l2.5 2.5"],
+  eye: ["M1.5 8s2.2-4 6.5-4 6.5 4 6.5 4-2.2 4-6.5 4S1.5 8 1.5 8Z", "M8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"],
+  more: ["M3.5 8h.01M8 8h.01M12.5 8h.01"],
+  close: ["M4 4l8 8M12 4l-8 8"],
+  search: ["M7 11.5A4.5 4.5 0 1 0 7 2.5a4.5 4.5 0 0 0 0 9z", "M10.5 10.5 14 14"],
+  image: [
+    "M2.5 2.8h11a1 1 0 0 1 1 1v8.4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V3.8a1 1 0 0 1 1-1z",
+    "M2.5 11.5 6 8l2 2 1.5-1.5 4 4",
+  ],
+  arrowLeft: ["M12.5 3.5 6.5 8l6 4.5"],
+  winMinimize: ["M3.5 8h9"],
+  winMaximize: ["M3.5 3.5h9v9h-9z"],
+  winRestore: ["M3 10.8V4.3a1.3 1.3 0 0 1 1.3-1.3h6.5", "M5.5 5.5h7v7h-7z"],
+  log: ["M4 2.5h5l3 3v8H4z", "M9 2.5v3h3", "M6 8h4M6 10h4M6 12h2.5"],
 };
 
 interface IconProps {

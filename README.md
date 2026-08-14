@@ -1,46 +1,132 @@
-# MdLite
+<div align="center">
 
-> 极简本地 Markdown 阅读器 · Mac 优先
+# 麻雀 Sparrow
 
-清亮、轻量、快。打开即读，拖拽即开，排版优美。
+### It's just Markdown. Don't hire a deity.
 
-## 特性
+A tiny, fast, local-first Markdown reader & editor for macOS and Windows.
 
-- **阅读优先**：markdown-it 渲染 + GFM（表格 / 任务列表 / 删除线 / 脚注）
-- **代码高亮**：highlight.js 常用语言子集，亮暗主题自适应
-- **流程图**：Mermaid 懒加载，只有遇到 mermaid 代码块才加载
-- **本地图片**：相对路径自动解析，绝对路径 / http 直连
-- **文件管理**：拖拽文件夹展示目录树，右键新建 / 重命名 / 删除
-- **编辑模式**：CodeMirror 6 源码编辑，`⌘E` 一键切换
-- **页面菜单**：右键复制 Markdown 源码 / 纯文本 / HTML（带样式）
-- **主题**：亮 / 暗 / 跟随系统，一键切换
-- **极简 UI**：无菜单栏堆积，快捷键操作
+Under 10MB · Boots in a blink · No account · No cloud · No telemetry
 
-## 开发
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
+[![macOS](https://img.shields.io/badge/platform-macOS-lightgrey.svg)](https://github.com/maoruibin/sparrow/releases/latest)
+[![Windows](https://img.shields.io/badge/platform-Windows-blue.svg)](https://github.com/maoruibin/sparrow/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/maoruibin/sparrow/total.svg)](https://github.com/maoruibin/sparrow/releases/latest)
+
+[⬇ Download](#download--install) · [🌐 Website](https://maoruibin.github.io/sparrow/) · [✨ Features](#features) · [⭐ Star](https://github.com/maoruibin/sparrow)
+
+**English** · [简体中文](./README.zh-CN.md)
+
+</div>
+
+---
+
+Your tools should serve you — not the other way around. Sparrow (麻雀) is a 10MB bird that mops the floor with bloated Markdown heavyweights. Open a file, read it beautifully, jot a note, paste an image, done. **Free. Open source. Local. Minimal.**
+
+> 写个 Markdown，不用请尊佛。
+
+## Why Sparrow
+
+You just want to read or write some Markdown. You probably don't want to:
+
+- **Pay** for a Markdown editor — Typora went paid.
+- **Boot a 100MB+ IDE** to glance at one note — VS Code takes long enough to make tea.
+- **Sign in, sync, or upload** your notes to someone's server.
+
+Sparrow exists to fix that. It lands on your desktop and stays out of the way.
+
+| | Sparrow | Typora | VS Code |
+| :--- | :---: | :---: | :---: |
+| Install size | **~10MB** | ~80MB | ~100MB+ |
+| Price | **Free** | Paid | Free |
+| Open source | **Yes** | No | Yes |
+| Startup | **Instant** | Fast | Slow |
+| Markdown out of the box | ✅ | ✅ | needs extension |
+
+## Screenshots
+
+<!-- TODO: drop screenshots into docs/screenshots/ and link here -->
+<!-- ![hero](docs/screenshots/hero.png) -->
+
+> 📸 Screenshots coming soon.
+
+## Features
+
+- **📖 Reading first** — markdown-it rendering + GFM (tables, task lists, strikethrough, footnotes)
+- **🎨 Code highlighting** — highlight.js, common languages, light/dark adaptive
+- **📊 Diagrams** — Mermaid lazy-loaded, only when you actually use it
+- **✏️ Source editing** — CodeMirror 6, toggle read/edit with `⌘/Ctrl+E`
+- **🌲 File tree** — drag a folder in, get a directory tree; right-click to create / rename / delete
+- **📑 Multi-tab** — open many docs at once; reopen where you left off after restart
+- **🖼️ Image hosting** — paste or drag an image → upload to S3-compatible storage, or save locally
+- **🗂️ Plain text too** — `.txt`, `.json`, `.log`, code files… open and edit anything text
+- **🌙 Themes** — light / dark / follow system
+- **🍎 Native feel** — macOS traffic lights / Windows frameless custom title bar with built-in MiSans font
+- **🪶 Deeply integrated** — Finder "New File" Quick Action (macOS), `.md`/`.txt` file associations, single-instance forwarding
+
+## Download & Install
+
+Latest release: **[github.com/maoruibin/sparrow/releases/latest](https://github.com/maoruibin/sparrow/releases/latest)**
+
+### macOS
+
+Download the `.dmg` for your chip:
+
+- **Apple Silicon (M1/M2/M3…)** → `*_aarch64.dmg`
+- **Intel** → `*_x64.dmg`
+
+> Sparrow is unsigned (free & open source). On first launch macOS will say "unidentified developer".
+> Right-click the app → **Open** → confirm. Or run once in Terminal:
+> `xattr -cr /Applications/Sparrow.app`
+
+### Windows
+
+Download `*_x64-setup.exe` (NSIS installer, installs per-user — **no admin required**).
+
+## Keyboard Shortcuts
+
+Mac uses `⌘`, Windows uses `Ctrl`:
+
+| Key | Action |
+| :--- | :--- |
+| `⌘/Ctrl+O` | Open file |
+| `⌘/Ctrl+⇧+O` | Open folder |
+| `⌘/Ctrl+N` | New file |
+| `⌘/Ctrl+S` | Save |
+| `⌘/Ctrl+⇧+S` | Save as |
+| `⌘/Ctrl+E` | Toggle read / edit |
+| `⌘/Ctrl+P` | Quick switcher (recent files) |
+| `⌘/Ctrl+⇧+B` | Toggle sidebar |
+| `⌘/Ctrl+W` | Close document |
+| `⌘/Ctrl+,` | Settings |
+
+## Development
 
 ```bash
 pnpm install
 pnpm tauri dev
 ```
 
-## 构建
+Build for the current platform:
 
 ```bash
 pnpm tauri build
 ```
 
-## 快捷键
+Releases are produced by CI: push a `v*` tag → [`.github/workflows/release.yml`](./.github/workflows/release.yml) builds macOS (aarch64 + x86_64) and Windows (x64) and attaches them to a draft GitHub Release.
 
-| 按键 | 功能 |
-| --- | --- |
-| `⌘O` | 打开文件 |
-| `⌘⇧O` | 打开文件夹 |
-| `⌘N` | 新建文件 |
-| `⌘S` | 保存 |
-| `⌘⇧S` | 另存为 |
-| `⌘E` | 切换阅读 / 编辑 |
-| `⌘,` | 设置 |
+## Tech Stack
 
-## 技术栈
+Tauri 2 · React 19 · markdown-it · highlight.js · Mermaid · CodeMirror 6 · Rust
 
-Tauri 2 · React 19 · markdown-it · highlight.js · Mermaid · CodeMirror 6
+## Contributing
+
+Issues and PRs are welcome. For UI work, read [`design.md`](./design.md) first — it's the single source of truth for layout, type, color tokens, icons and motion.
+
+## License
+
+[MIT](./LICENSE) © 2026 gudong
+
+## Brand Story
+
+> A sparrow taps the window — *dong, dong*. It's the first bird to leave the Dong-Dong flock (仓咚咚、听咚咚、梦咚咚): the others all live up in the cloud, but this one insisted on landing right on your desktop. Small thing, long flight. It just wants to keep you company while you write.

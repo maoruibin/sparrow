@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="b" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FBBF24"/>
+      <stop offset="1" stop-color="#B45309"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#b)"/>
+  <!-- 简化麻雀（小尺寸可辨识的粗壮轮廓）-->
+  <path d="M20 24 Q12 30 11 38 Q17 36 22 37 Q24 42 28 45 Q24 38 26 33 Q31 35 36 40 Q34 31 29 27 Q33 25 38 26 Q44 27 47 32 L52 35 L47 38 Q43 40 38 39 Q41 42 45 42 Q38 46 31 44 Q24 42 20 36 Q17 30 20 24 Z" fill="#FFFBF0"/>
+  <circle cx="41" cy="29" r="1.8" fill="#44403C"/>
+</svg>

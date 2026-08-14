@@ -1,12 +1,12 @@
 [package]
-name = "mdlite"
-version = "0.0.1"
-description = "MdLite：极简本地 Markdown 阅读器"
+name = "sparrow"
+version = "1.0.0"
+description = "麻雀 Sparrow：麻雀虽小，五脏俱全的本地 Markdown 编辑器"
 authors = ["gudong"]
 edition = "2021"
 
 [lib]
-name = "mdlite_lib"
+name = "sparrow_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -18,3 +18,10 @@ tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+base64 = "0.22"
+rust-s3 = "0.37"
+dirs = "6"
+
+# 仅桌面端：单实例（外部唤起时把 argv 转发给已运行实例）
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-single-instance = "2"

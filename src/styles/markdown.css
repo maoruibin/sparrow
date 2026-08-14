@@ -1,4 +1,4 @@
-/* ===== MdLite Markdown 排版 =====
+/* ===== 麻雀 Sparrow Markdown 排版 =====
    设计原则：清亮、极简、阅读舒适。
    正文 16px / 行高 1.8 / 段距 1.1em，内容宽 780px。
    相邻块级元素统一 0.75em 基准间距，标题等特殊元素可覆盖。 */
@@ -25,8 +25,8 @@
 
   color: var(--md-fg);
   color-scheme: light;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", sans-serif;
+  font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "SF Pro Text",
+    "PingFang SC", "Segoe UI", "Microsoft YaHei UI", sans-serif);
   font-size: 16px;
   line-height: 1.8;
   word-wrap: break-word;
@@ -180,7 +180,7 @@
 
 /* 行内代码 */
 .markdown-body kbd {
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.85em;
   background: var(--md-code-bg);
   border: 1px solid var(--md-border);
@@ -198,7 +198,7 @@
 }
 
 .markdown-body code {
-  font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.88em;
   background: var(--md-code-bg);
   color: var(--md-code-fg);
@@ -243,7 +243,7 @@
   left: 0;
   right: 0;
   padding: 0.32em 1.15em;
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.78em;
   line-height: 1.5;
   color: var(--md-fg-faint);
@@ -314,7 +314,7 @@
 
 .markdown-body figure img {
   margin: 0 auto;
-  border: 1px solid var(--md-border);
+  border: none;
   box-shadow: var(--md-block-shadow);
 }
 
