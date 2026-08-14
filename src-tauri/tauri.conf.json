@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "麻雀 Sparrow",
+        "title": "Sparrow",
         "width": 1100,
         "height": 760,
         "minWidth": 720,

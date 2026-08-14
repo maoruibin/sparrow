@@ -126,6 +126,42 @@ fn settings_path() -> PathBuf {
     home_dir().join(SETTINGS_DIR).join(SETTINGS_FILE)
 }
 
+/// 旧版（MdLite 时代）数据迁移：~/.mdlite → ~/.sparrow（config.json / images.json）。
+/// 仅当目标不存在且旧文件存在时拷贝，幂等；启动时调用一次。
+/// 改名（MdLite → 麻雀 Sparrow）曾导致用户配置"丢失"（图床配置遗留在旧目录），这里补上迁移。
+fn migrate_legacy_data() {
+    let old_dir = home_dir().join(".mdlite");
+    if !old_dir.is_dir() {
+        return;
+    }
+    let new_dir = home_dir().join(SETTINGS_DIR);
+    let mut migrated: Vec<&str> = Vec::new();
+    for name in [SETTINGS_FILE, "images.json"] {
+        let from = old_dir.join(name);
+        let to = new_dir.join(name);
+        if !from.is_file() || to.exists() {
+            continue;
+        }
+        let copied = fs::create_dir_all(&new_dir)
+            .map_err(|e| e.to_string())
+            .and_then(|_| fs::copy(&from, &to).map(|_| ()).map_err(|e| e.to_string()));
+        match copied {
+            Ok(()) => migrated.push(name),
+            Err(e) => eprintln!("[migrate] 迁移 {name} 失败: {e}"),
+        }
+    }
+    if !migrated.is_empty() {
+        logger::record(
+            "app.migrate",
+            None,
+            serde_json::json!({ "from": ".mdlite", "items": migrated }),
+            serde_json::Value::Null,
+            None,
+            0,
+        );
+    }
+}
+
 #[tauri::command]
 fn get_settings() -> Settings {
     let path = settings_path();
@@ -456,11 +492,20 @@ async fn do_upload_image_to_s3(
         .await
         .map_err(|e| e.to_string())?;
 
-    let base = cfg.public_url_base.trim_end_matches('/');
-    let url = if base.is_empty() {
-        file_name.clone()
+    // 公网 URL：优先用户填的 publicUrlBase；为空则从 endpoint/bucket 推导。
+    // 旧逻辑在 base 为空时退化成裸文件名（![](xxx.png) 渲染必失败），且拼接漏掉 prefix。
+    let base = cfg.public_url_base.trim().trim_end_matches('/');
+    let endpoint = cfg.endpoint.trim().trim_end_matches('/');
+    let host = endpoint
+        .strip_prefix("https://")
+        .or_else(|| endpoint.strip_prefix("http://"))
+        .unwrap_or(endpoint);
+    let url = if !base.is_empty() {
+        format!("{base}/{prefix}{file_name}")
+    } else if cfg.force_path_style {
+        format!("https://{host}/{}/{prefix}{file_name}", cfg.bucket)
     } else {
-        format!("{base}/{file_name}")
+        format!("https://{}.{host}/{prefix}{file_name}", cfg.bucket)
     };
 
     let uploaded_at = SystemTime::now()
@@ -591,6 +636,20 @@ fn clear_logs() -> Result<(), String> {
     logged_result!("logs.clear", None, serde_json::json!({}), logger::clear_logs())
 }
 
+/// 前端行为日志入口：把 UI 侧关键事件（图片粘贴链路等）写进同一个 JSONL 日志，
+/// op 自动加 "ui." 前缀与后端 command 日志区分。fire-and-forget，不阻塞 UI。
+#[tauri::command]
+fn log_event(op: String, project: Option<String>, data: serde_json::Value) {
+    logger::record(
+        &format!("ui.{op}"),
+        project.as_deref(),
+        data,
+        serde_json::Value::Null,
+        None,
+        0,
+    );
+}
+
 // ===== 阶段 C：外部唤起（Finder 右键「新建」/ 单实例转发）=====
 
 /// 在指定目录新建一个空文本文件（文件名冲突自动追加序号），返回完整路径。
@@ -633,7 +692,7 @@ fn spawn_window(app: &tauri::AppHandle) -> Result<String, String> {
     let label = format!("win-{}", max + 1);
 
     let builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
-        .title("麻雀 Sparrow")
+        .title("Sparrow")
         .inner_size(1100.0, 760.0)
         .min_inner_size(720.0, 500.0);
 
@@ -836,10 +895,10 @@ fn install_new_file_services(types: Vec<String>) -> Result<(), String> {
     uninstall_services_impl()?;
     let mut entries: Vec<(&str, &str, &str)> = Vec::new(); // (label, menu, kind)
     if types.iter().any(|t| t == "md") {
-        entries.push(("Markdown", "麻雀：新建 Markdown", "md"));
+        entries.push(("Markdown", "Sparrow：新建 Markdown", "md"));
     }
     if types.iter().any(|t| t == "txt") {
-        entries.push(("Text", "麻雀：新建文本文件", "txt"));
+        entries.push(("Text", "Sparrow：新建文本文件", "txt"));
     }
     for (label, menu, kind) in entries {
         write_workflow(label, menu, &quick_action_script(kind))?;
@@ -886,6 +945,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|_app| {
+            migrate_legacy_data();
             logger::log_app_start(cfg!(debug_assertions), 0);
             Ok(())
         });
@@ -965,7 +1025,8 @@ pub fn run() {
             get_log_info,
             open_log_dir,
             read_recent_log,
-            clear_logs
+            clear_logs,
+            log_event
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

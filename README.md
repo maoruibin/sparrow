@@ -1,6 +1,6 @@
 <div align="center">
 
-# 麻雀 Sparrow
+# Sparrow
 
 ### It's just Markdown. Don't hire a deity.
 

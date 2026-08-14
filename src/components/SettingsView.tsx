@@ -1,10 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { getVersion } from "@tauri-apps/api/app";
 import type { ImageHostConfig, ImageRecord, Settings } from "../types";
 import { api } from "../lib/tauri";
 import { isMac } from "../lib/platform";
 import Icon from "./Icon";
 import Toggle from "./Toggle";
 import Segmented from "./Segmented";
+import appIcon from "../../src-tauri/icons/icon.png";
 
 type Section = "general" | "appearance" | "editor" | "files" | "image" | "logs" | "about";
 type Theme = "system" | "light" | "dark";
@@ -61,6 +63,11 @@ export default function SettingsView({
     null
   );
   const [logBusy, setLogBusy] = useState(false);
+  const [version, setVersion] = useState("");
+
+  useEffect(() => {
+    getVersion().then(setVersion).catch(() => {});
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -584,9 +591,12 @@ export default function SettingsView({
         {section === "about" && (
           <Section title="关于">
             <div className="about-block">
-              <div className="about-logo">麻雀 Sparrow</div>
-              <div className="about-version">版本 0.0.1</div>
-              <div className="about-desc">麻雀虽小，五脏俱全 —— 轻巧的本地 Markdown 编辑器。</div>
+              <img className="about-icon" src={appIcon} alt="Sparrow" width={72} height={72} />
+              <div className="about-logo">Sparrow</div>
+              <div className="about-version">版本 {version || "…"}</div>
+              <div className="about-desc">
+                中文名「麻雀」。轻巧的本地纯文本编辑器，完整支持 Markdown。
+              </div>
               <div className="about-author">作者：gudong</div>
             </div>
           </Section>

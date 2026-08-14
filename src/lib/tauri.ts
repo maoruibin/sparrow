@@ -55,4 +55,7 @@ export const api = {
   openLogDir: () => invoke<void>("open_log_dir"),
   readRecentLog: (limit?: number) => invoke<string>("read_recent_log", { limit }),
   clearLogs: () => invoke<void>("clear_logs"),
+  // 前端事件写进行为日志（Rust 侧自动加 "ui." 前缀），用于排查图片粘贴等 UI 链路
+  logEvent: (op: string, data: unknown, project?: string | null) =>
+    invoke<void>("log_event", { op, project: project ?? null, data }),
 };

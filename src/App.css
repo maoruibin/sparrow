@@ -1338,6 +1338,14 @@ body,
   padding: 8px 14px;
 }
 
+/* 图标自带 macOS 圆角（squircle），原样展示不再叠圆角 */
+.about-icon {
+  display: block;
+  width: 72px;
+  height: 72px;
+  margin-bottom: 16px;
+}
+
 .about-logo {
   font-size: 22px;
   font-weight: 700;

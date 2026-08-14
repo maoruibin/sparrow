@@ -194,7 +194,7 @@ export default function App() {
   const editorWrap = settings.editorWrap ?? true;
 
   const setTitle = useCallback((name: string | null) => {
-    getCurrentWindow().setTitle(`${name ?? "麻雀"} — Sparrow`);
+    getCurrentWindow().setTitle(name ? `${name} — Sparrow` : "Sparrow");
   }, []);
 
   // 初始化：设置 + 主题 + 恢复上次打开的文档（Tab）
@@ -204,7 +204,8 @@ export default function App() {
       if (cancelled) return;
       setSettings(s);
       setTheme(s.theme ?? "system");
-      setSidebarVisible(s.sidebarVisible ?? false);
+      // 侧边栏可见性仅主窗口恢复；新窗口（⌘N）完全从零开始，像 VS Code 新窗口
+      setSidebarVisible(isMain ? s.sidebarVisible ?? false : false);
       // 文档 Tab 仅主窗口恢复；新窗口（win-N）从空文档区开始
       const paths = isMain ? (s.openDocs ?? []).filter(Boolean) : [];
       if (paths.length) {
@@ -233,8 +234,8 @@ export default function App() {
           /* 忽略 */
         }
       }
-      // 恢复左侧文件夹树（workspaceDir 独立持久化）
-      if (s.workspaceDir) {
+      // 工作区文件树仅主窗口恢复；新窗口不继承旧目录（⌘N 语义 = 从零开始）
+      if (isMain && s.workspaceDir) {
         try {
           const tree = await api.openDirectory(s.workspaceDir);
           if (!cancelled) setRoot(tree);
@@ -300,14 +301,24 @@ export default function App() {
       const mime = file.type || "image/png";
       const imageHost = settingsRef.current.imageHost;
 
+      // 链路埋点：粘贴捕获（写行为日志，设置页可查）
+      void api.logEvent("image.paste", { file: name, mime, size: file.size }, currentPath);
+
       try {
         const base64 = await blobToBase64(file);
 
         if (imageHost?.enabled) {
+          void api.logEvent(
+            "image.upload.start",
+            { file: name, endpoint: imageHost.endpoint, bucket: imageHost.bucket, prefix: imageHost.prefix },
+            currentPath
+          );
           const record = await api.uploadImageToS3(base64, mime, name, currentPath);
+          void api.logEvent("image.upload.ok", { file: name, url: record.url }, currentPath);
           return `![](${record.url})`;
         }
 
+        void api.logEvent("image.saveLocal", { file: name, reason: "图床未启用" }, currentPath);
         let savedPath: string;
         let markdownSrc: string;
         if (currentPath) {
@@ -323,10 +334,13 @@ export default function App() {
         }
 
         await api.writeBinaryFile(savedPath, base64);
+        void api.logEvent("image.saveLocal.ok", { file: name, src: markdownSrc }, currentPath);
         return `![](${markdownSrc})`;
       } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        void api.logEvent("image.paste.error", { file: name, err: msg }, currentPath);
         console.error("粘贴图片失败", e);
-        showToast("粘贴图片失败");
+        showToast(`粘贴图片失败：${msg.slice(0, 60)}`);
         return null;
       }
     },
@@ -986,7 +1000,7 @@ export default function App() {
         }
       >
         {isMac && <div className="tb-spacer" data-tauri-drag-region />}
-        <div className="tb-title">{active?.name ?? "麻雀"}</div>
+        <div className="tb-title">{active?.name ?? "Sparrow"}</div>
         <div className="tb-actions">
           {active && (
             <button
@@ -1232,13 +1246,13 @@ function WelcomeScreen({
       <svg className="welcome-wing" viewBox="0 0 120 64" aria-hidden="true">
         <path d="M6 46 Q 34 8, 60 40 Q 86 8, 114 46" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
-      <div className="welcome-logo">麻雀</div>
-      <div className="welcome-tag">极简本地 Markdown 阅读器</div>
+      <div className="welcome-logo">Sparrow</div>
+      <div className="welcome-tag">轻巧的纯文本编辑器，支持 Markdown</div>
       <div className="welcome-actions">
         <button className="welcome-btn primary" onClick={onNewFile}>
           <Icon name="plus" size={15} />
           <span>新建文件</span>
-          <kbd>{mod()}N</kbd>
+          <kbd>{mod()}T</kbd>
         </button>
         <button className="welcome-btn secondary" onClick={onOpenFile}>
           <Icon name="file" size={15} />
