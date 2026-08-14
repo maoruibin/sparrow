@@ -4,22 +4,22 @@
    相邻块级元素统一 0.75em 基准间距，标题等特殊元素可覆盖。 */
 
 .markdown-body {
-  --md-fg: #24292f;
-  --md-fg-weak: #57606a;
-  --md-fg-faint: #8b949e;
+  --md-fg: #292524;
+  --md-fg-weak: #57534e;
+  --md-fg-faint: #a8a29e;
   --md-bg: #ffffff;
-  --md-border: #e5e7eb;
-  --md-accent: #2563eb;
-  --md-code-bg: #f3f4f6;
+  --md-border: #e7e5e4;
+  --md-accent: #b45309;
+  --md-code-bg: #f5f5f4;
   --md-code-label-bg: rgba(0, 0, 0, 0.035);
-  --md-code-fg: #24292f;
-  --md-quote-bg: #f8fafc;
-  --md-quote-border: #cbd5e1;
-  --md-table-head-bg: #f6f8fa;
-  --md-table-border: #d0d7de;
-  --md-link: #2563eb;
-  --md-link-hover: #1d4ed8;
-  --md-selection: rgba(37, 99, 235, 0.15);
+  --md-code-fg: #292524;
+  --md-quote-bg: #fafaf9;
+  --md-quote-border: #d6d3d1;
+  --md-table-head-bg: #fafaf9;
+  --md-table-border: #d6d3d1;
+  --md-link: #b45309;
+  --md-link-hover: #92400e;
+  --md-selection: rgba(245, 158, 11, 0.18);
   --md-block-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
   --md-hover-bg: rgba(0, 0, 0, 0.06);
 
@@ -36,22 +36,22 @@
 }
 
 .markdown-body.dark {
-  --md-fg: #e6edf3;
-  --md-fg-weak: #aeb8c2;
-  --md-fg-faint: #7d8590;
-  --md-bg: #0d1117;
-  --md-border: #2d333b;
-  --md-accent: #58a6ff;
-  --md-code-bg: #161b22;
+  --md-fg: #e7e5e4;
+  --md-fg-weak: #a8a29e;
+  --md-fg-faint: #78716c;
+  --md-bg: #14110f;
+  --md-border: #292524;
+  --md-accent: #fbbf24;
+  --md-code-bg: #1c1917;
   --md-code-label-bg: rgba(255, 255, 255, 0.045);
-  --md-code-fg: #e6edf3;
-  --md-quote-bg: #161b22;
-  --md-quote-border: #30363d;
-  --md-table-head-bg: #161b22;
-  --md-table-border: #30363d;
-  --md-link: #58a6ff;
-  --md-link-hover: #79c0ff;
-  --md-selection: rgba(88, 166, 255, 0.25);
+  --md-code-fg: #e7e5e4;
+  --md-quote-bg: #1c1917;
+  --md-quote-border: #44403c;
+  --md-table-head-bg: #1c1917;
+  --md-table-border: #44403c;
+  --md-link: #fbbf24;
+  --md-link-hover: #fcd34d;
+  --md-selection: rgba(251, 191, 36, 0.25);
   --md-hover-bg: rgba(255, 255, 255, 0.08);
   color-scheme: dark;
 }
@@ -413,7 +413,7 @@
   --hlj-builtin: #e36209;
   --hlj-comment: #6a737d;
   --hlj-meta: #032f62;
-  --hlj-default: #24292f;
+  --hlj-default: #292524;
   --hlj-addition-bg: #f0fff4;
   --hlj-addition-fg: #22863a;
   --hlj-deletion-bg: #ffeef0;
@@ -430,7 +430,7 @@
   --hlj-builtin: #ffa657;
   --hlj-comment: #8b949e;
   --hlj-meta: #ff7b72;
-  --hlj-default: #e6edf3;
+  --hlj-default: #e7e5e4;
   --hlj-addition-bg: rgba(46, 160, 67, 0.15);
   --hlj-addition-fg: #7ee787;
   --hlj-deletion-bg: rgba(248, 81, 73, 0.15);

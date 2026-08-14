@@ -7,11 +7,11 @@ import { bracketMatching, indentOnInput, indentUnit, syntaxHighlighting, default
 import { oneDark } from "@codemirror/theme-one-dark";
 
 const lightTheme = EditorView.theme({
-  "&": { backgroundColor: "#ffffff", color: "#1f2328" },
-  ".cm-content": { caretColor: "#2563eb" },
+  "&": { backgroundColor: "#ffffff", color: "#1c1917" },
+  ".cm-content": { caretColor: "#d97706" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection":
-    { backgroundColor: "rgba(37, 99, 235, 0.15) !important" },
-  ".cm-gutters": { backgroundColor: "#f7f8fa", color: "#8c959f", border: "none" },
+    { backgroundColor: "rgba(245, 158, 11, 0.2) !important" },
+  ".cm-gutters": { backgroundColor: "#fafaf9", color: "#a8a29e", border: "none" },
   ".cm-activeLine": { backgroundColor: "rgba(0,0,0,0.03)" },
   ".cm-activeLineGutter": { backgroundColor: "rgba(0,0,0,0.04)" },
 });

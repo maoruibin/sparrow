@@ -259,7 +259,7 @@ section { max-width: var(--maxw); margin: 0 auto; padding: 70px 24px; }
 .cmp-self { color: var(--fg); position: relative; }
 .cmp-self::after {
   content: ""; position: absolute; left: 18px; right: 18px; bottom: 0;
-  height: 2px; background: var(--fg);
+  height: 2px; background: #f59e0b;
 }
 .cmp-table .yes { color: #16a34a; font-weight: 700; }
 .cmp-table .no { color: var(--fg-faint); }
@@ -284,8 +284,7 @@ section { max-width: var(--maxw); margin: 0 auto; padding: 70px 24px; }
   position: absolute;
   left: 0; top: 0; bottom: 0;
   width: 3px;
-  background: var(--fg);
-  opacity: 0.5;
+  background: #f59e0b;
 }
 .mobile-tag { font-size: 13px; color: var(--fg-faint); font-weight: 600; }
 .mobile-text h2 {
