@@ -158,6 +158,8 @@ export default function App() {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showQuickSwitcher, setShowQuickSwitcher] = useState(false);
+  // Cmd+P 面板的路径模式（菜单「按路径打开」/ Cmd+L 进入）
+  const [quickSwitcherPathOnly, setQuickSwitcherPathOnly] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [dialog, setDialog] = useState<DialogState>(null);
@@ -549,6 +551,30 @@ export default function App() {
     [openPath, openFolder]
   );
 
+  // Cmd+P 万能打开：按类型分发。目录→设为工作区；文本→应用内开 Tab；
+  // 其余（图片/二进制/未知类型）→ Finder 中定位所在文件夹。
+  const openAny = useCallback(
+    async (rawPath: string) => {
+      const res = await api.resolvePath(rawPath, root?.path ?? undefined);
+      if (!res.exists) {
+        showToast("路径不存在");
+        return;
+      }
+      if (res.isDir) {
+        await openFolder(res.path);
+        return;
+      }
+      if (await api.isLikelyBinary(res.path)) {
+        import("@tauri-apps/plugin-opener")
+          .then(({ revealItemInDir }) => revealItemInDir(res.path))
+          .catch(() => showToast("无法在文件管理器中显示"));
+        return;
+      }
+      await openPath(res.path);
+    },
+    [root, openFolder, openPath, showToast]
+  );
+
   const newDoc = useCallback(() => {
     const id = `untitled-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const kind: DocKind = (settingsRef.current.newFileType ?? "md") === "txt" ? "text" : "md";
@@ -796,7 +822,19 @@ export default function App() {
         void saveFile();
       } else if (key === "p") {
         e.preventDefault();
-        setShowQuickSwitcher((s) => !s);
+        // 已在搜索模式 → 关闭；在路径模式 → 切回搜索模式；未开 → 打开
+        if (showQuickSwitcher && !quickSwitcherPathOnly) setShowQuickSwitcher(false);
+        else {
+          setQuickSwitcherPathOnly(false);
+          setShowQuickSwitcher(true);
+        }
+      } else if (key === "l") {
+        e.preventDefault();
+        if (showQuickSwitcher && quickSwitcherPathOnly) setShowQuickSwitcher(false);
+        else {
+          setQuickSwitcherPathOnly(true);
+          setShowQuickSwitcher(true);
+        }
       } else if (key === "e") {
         e.preventDefault();
         toggleSource();
@@ -810,7 +848,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [openFolder, pickFile, closeDoc, saveFile, saveAs, toggleSource, toggleSidebar, newDoc]);
+  }, [openFolder, pickFile, closeDoc, saveFile, saveAs, toggleSource, toggleSidebar, newDoc, showQuickSwitcher, quickSwitcherPathOnly]);
 
   const copyFromEditor = useCallback(async () => {
     const view = editorViewRef.current;
@@ -958,6 +996,14 @@ export default function App() {
         { label: "separator", separator: true, onClick: () => {} },
         { label: "打开文件", kbd: mod() + "O", onClick: pickFile },
         { label: "打开文件夹", kbd: modShift() + "O", onClick: () => void openFolder() },
+        {
+          label: "按路径打开",
+          kbd: mod() + "L",
+          onClick: () => {
+            setQuickSwitcherPathOnly(true);
+            setShowQuickSwitcher(true);
+          },
+        },
         { label: "separator", separator: true, onClick: () => {} },
         { label: "设置", kbd: mod() + ",", onClick: () => setShowSettings(true) },
         { label: "separator", separator: true, onClick: () => {} },
@@ -1171,9 +1217,11 @@ export default function App() {
       {showQuickSwitcher && (
         <QuickSwitcher
           recentFiles={settings.recentFiles ?? []}
+          workspaceDir={root?.path ?? null}
+          pathOnly={quickSwitcherPathOnly}
           onOpen={(path) => {
             setShowQuickSwitcher(false);
-            void openRecent(path);
+            void openAny(path);
           }}
           onClose={() => setShowQuickSwitcher(false)}
         />

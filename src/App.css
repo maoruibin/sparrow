@@ -1506,6 +1506,19 @@ body,
   font-size: 13px;
 }
 
+.quick-switcher-section {
+  padding: 10px 10px 4px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ui-fg-faint);
+  user-select: none;
+}
+
+.quick-switcher-item.missing {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .quick-switcher-item {
   display: flex;
   align-items: center;

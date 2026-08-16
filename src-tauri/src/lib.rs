@@ -939,6 +939,129 @@ fn drain_pending_open_file(state: tauri::State<PendingOpenFile>) -> Option<Strin
     state.0.lock().ok().and_then(|mut g| g.take())
 }
 
+// ===== Cmd+P 万能打开：路径解析 + 文件搜索 =====
+
+/// resolve_path 的返回：展开 ~ 后的绝对路径 + 存在性与类型（前端按此分发打开方式）。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PathResolution {
+    path: String,
+    exists: bool,
+    is_dir: bool,
+    ext: Option<String>,
+}
+
+fn resolve_path_impl(input: &str, base: Option<&str>) -> PathResolution {
+    let expanded = if input == "~" {
+        home_dir()
+    } else if let Some(rest) = input.strip_prefix("~/") {
+        home_dir().join(rest)
+    } else if input.starts_with('/') {
+        PathBuf::from(input)
+    } else if let Some(b) = base {
+        // 相对路径：以当前工作区为基准
+        PathBuf::from(b).join(input)
+    } else {
+        PathBuf::from(input)
+    };
+    // 存在时规范化（消掉 ../、符号链接等），不存在则原样返回
+    let p = expanded.canonicalize().unwrap_or(expanded);
+    let meta = fs::metadata(&p);
+    PathResolution {
+        path: p.to_string_lossy().to_string(),
+        exists: meta.is_ok(),
+        is_dir: meta.map(|m| m.is_dir()).unwrap_or(false),
+        ext: p.extension().map(|e| e.to_string_lossy().to_lowercase()),
+    }
+}
+
+/// 解析用户输入（支持 ~ 与相对路径），前端按 is_dir/ext 分发：目录→工作区、
+/// 图片→系统看图、文本→Tab、其余→Finder 定位。
+#[tauri::command]
+fn resolve_path(input: String, base: Option<String>) -> PathResolution {
+    logged_value!("path.resolve", Some(input.as_str()), serde_json::json!({ "base": base }), resolve_path_impl(&input, base.as_deref()))
+}
+
+/// 工作区内按文件名搜索（BFS 浅层优先），复用侧栏忽略规则；
+/// 访问目录数封顶，防止巨型目录树卡住。
+#[tauri::command]
+fn search_workspace_files(root: String, query: String, limit: Option<usize>) -> Vec<String> {
+    let limit = limit.unwrap_or(8);
+    let q = query.to_lowercase();
+    let mut out: Vec<String> = Vec::new();
+    if q.is_empty() || !Path::new(&root).is_dir() {
+        return out;
+    }
+    let mut queue = std::collections::VecDeque::new();
+    queue.push_back(PathBuf::from(&root));
+    let mut visited: usize = 0;
+    while let Some(dir) = queue.pop_front() {
+        visited += 1;
+        if visited > 20_000 {
+            break;
+        }
+        let Ok(read) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for item in read.flatten() {
+            let name = item.file_name().to_string_lossy().to_string();
+            let is_dir = item.file_type().map(|t| t.is_dir()).unwrap_or(false);
+            if should_ignore(&name, is_dir) {
+                continue;
+            }
+            let path = item.path();
+            if name.to_lowercase().contains(&q) {
+                out.push(path.to_string_lossy().to_string());
+                if out.len() >= limit {
+                    return out;
+                }
+            }
+            if is_dir {
+                queue.push_back(path);
+            }
+        }
+    }
+    out
+}
+
+/// Spotlight 结果过滤系统/库目录噪声；不做扩展名白名单——
+/// 非文本文件选中后由前端定位到所在文件夹，任何类型都有意义。
+fn spotlight_noisy(path: &str) -> bool {
+    const BLOCKLIST: &[&str] = &["/System", "/Library", "/private/var", "/private/tmp", "/Applications"];
+    if BLOCKLIST.iter().any(|p| path.starts_with(p)) {
+        return true;
+    }
+    let home_lib = home_dir().join("Library").to_string_lossy().to_string();
+    path.starts_with(&home_lib)
+}
+
+/// macOS Spotlight 全盘按名搜索（mdfind），毫秒级、零索引成本；仅 macOS。
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn search_spotlight(query: String, limit: Option<usize>) -> Vec<String> {
+    let limit = limit.unwrap_or(8);
+    let q = query.trim();
+    if q.is_empty() {
+        return vec![];
+    }
+    let Ok(out) = std::process::Command::new("mdfind").arg("-name").arg(q).output() else {
+        return vec![];
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.lines()
+        .filter(|l| !l.is_empty())
+        .filter(|l| !spotlight_noisy(l))
+        .take(limit)
+        .map(|l| l.to_string())
+        .collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+fn search_spotlight(_query: String, _limit: Option<usize>) -> Vec<String> {
+    Vec::new()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut builder = tauri::Builder::default()
@@ -1019,6 +1142,9 @@ pub fn run() {
             upload_image_to_s3,
             test_image_host,
             new_file_in_dir,
+            resolve_path,
+            search_workspace_files,
+            search_spotlight,
             install_new_file_services,
             uninstall_new_file_services,
             drain_pending_open_file,

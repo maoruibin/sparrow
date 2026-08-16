@@ -5,6 +5,14 @@ export interface FileEntry {
   children?: FileEntry[];
 }
 
+/** resolve_path 的返回：展开 ~ 后的绝对路径 + 存在性与类型 */
+export interface PathResolution {
+  path: string;
+  exists: boolean;
+  isDir: boolean;
+  ext: string | null;
+}
+
 /** 文档类型：md 走 Markdown 渲染，text 走纯文本视图 */
 export type DocKind = "md" | "text";
 
