@@ -116,19 +116,38 @@
       </table>
     </section>
 
-    <!-- ===== Mobile（手机端彩蛋：麻雀 MD 阅读器）===== -->
+    <!-- ===== Mobile（Android 小工具：麻雀 MD 阅读器）===== -->
     <section class="mobile">
       <div class="mobile-card">
         <div class="mobile-text">
           <span class="mobile-tag" data-i18n="mobileTag">📱 手机端 · 麻雀 MD</span>
-          <h2 data-i18n="mobileTitle">还能装在手机上</h2>
-          <p data-i18n="mobileDesc">微信、飞书里收到个 .md 打不开、看不清？麻雀 MD 秒开，系统分享菜单直接进，专为手机阅读而生。</p>
-          <div class="mobile-meta" data-i18n="mobileMeta">Android · 随身阅读器 · iOS 规划中</div>
+          <h2 data-i18n="mobileTitle">还有个手机小工具</h2>
+          <p data-i18n="mobileDesc">微信、飞书里收到 .md 打不开、看不清？麻雀 MD 就干这一件事：分享菜单点进去，秒变清爽的阅读版式。不用导入、不用注册。</p>
+          <div class="mobile-meta" data-i18n="mobileMeta">Android · 随身阅读小工具</div>
+          <div class="mobile-actions">
+            <a class="btn btn-primary" id="dl-android" href="https://www.pgyer.com/maquemd-android" target="_blank" rel="noopener">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.6 9.48l1.84-3.18c.16-.31.04-.69-.26-.85-.29-.15-.65-.06-.83.22l-1.88 3.24a11.43 11.43 0 0 0-8.94 0L5.65 5.67c-.19-.29-.58-.38-.87-.2-.28.18-.37.54-.22.83L6.4 9.48A10.81 10.81 0 0 0 1 18h22a10.81 10.81 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"/></svg>
+              <span data-i18n="dlAndroid">下载 Android APK</span>
+            </a>
+            <div class="mobile-qr">
+              <img src="assets/qr-maquemd.svg" alt="QR" width="96" height="96" loading="lazy">
+              <span data-i18n="mobileQr">电脑上？扫码直达</span>
+            </div>
+          </div>
         </div>
-        <a class="btn btn-primary" id="dl-android" href="https://www.pgyer.com/maquemd-android" target="_blank" rel="noopener">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.6 9.48l1.84-3.18c.16-.31.04-.69-.26-.85-.29-.15-.65-.06-.83.22l-1.88 3.24a11.43 11.43 0 0 0-8.94 0L5.65 5.67c-.19-.29-.58-.38-.87-.2-.28.18-.37.54-.22.83L6.4 9.48A10.81 10.81 0 0 0 1 18h22a10.81 10.81 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"/></svg>
-          <span data-i18n="dlAndroid">下载 Android APK</span>
-        </a>
+        <!-- 纯 CSS 手机样机：展示 .md 渲染后的阅读版式 -->
+        <div class="phone-mock" aria-hidden="true">
+          <div class="phone-screen">
+            <div class="pm-status"></div>
+            <div class="pm-title">麻雀 MD</div>
+            <div class="pm-line w80"></div>
+            <div class="pm-line w60"></div>
+            <div class="pm-code"></div>
+            <div class="pm-line w70"></div>
+            <div class="pm-check"><i></i><span class="pm-line w50"></span></div>
+            <div class="pm-check on"><i></i><span class="pm-line w50"></span></div>
+          </div>
+        </div>
       </div>
     </section>
 
