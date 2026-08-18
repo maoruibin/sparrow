@@ -75,8 +75,9 @@ Download the `.dmg` for your chip:
 - **Apple Silicon (M1/M2/M3…)** → `*_aarch64.dmg`
 - **Intel** → `*_x64.dmg`
 
-> Sparrow is unsigned (free & open source). On first launch macOS will say "unidentified developer".
-> Right-click the app → **Open** → confirm. Or run once in Terminal:
+> Sparrow is not notarized (free & open source, no paid cert). On first launch macOS may say
+> "cannot verify the developer" or "app is damaged". When "damaged" appears, right-click → Open
+> won't help — run this once in Terminal:
 > `xattr -cr /Applications/Sparrow.app`
 
 ### Windows

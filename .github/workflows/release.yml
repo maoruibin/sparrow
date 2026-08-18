@@ -60,6 +60,35 @@ jobs:
       - name: Install frontend deps
         run: pnpm install --frozen-lockfile
 
+      # macOS 签名：配置了 APPLE_CERTIFICATE 等 secrets 时走 Developer ID + 公证；
+      # 没配则退化为 ad-hoc 包级签名——.app 无包级封条时，带隔离属性会被 Gatekeeper
+      # 判"已损坏，移到废纸篓"（v1.0.5 及之前的问题），ad-hoc 至少保证验签通过。
+      - name: macOS signing env
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+        run: |
+          if [ -n "$APPLE_CERTIFICATE" ]; then
+            echo "Apple secrets found: Developer ID signing + notarization"
+            {
+              echo "APPLE_CERTIFICATE=$APPLE_CERTIFICATE"
+              echo "APPLE_CERTIFICATE_PASSWORD=$APPLE_CERTIFICATE_PASSWORD"
+              echo "APPLE_SIGNING_IDENTITY=$APPLE_SIGNING_IDENTITY"
+              echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"
+              echo "APPLE_ID=$APPLE_ID"
+              echo "APPLE_PASSWORD=$APPLE_PASSWORD"
+            } >> "$GITHUB_ENV"
+          else
+            echo "No Apple secrets: ad-hoc bundle signing only"
+            echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
+          fi
+
       # tag 触发：构建并上传到对应 Release（草稿）
       - name: Build & publish to Release
         if: startsWith(github.ref, 'refs/tags/')

@@ -77,8 +77,8 @@
 - **Apple Silicon（M1/M2/M3…）** → `*_aarch64.dmg`
 - **Intel** → `*_x64.dmg`
 
-> 麻雀没签名（免费开源，没钱买证书）。首次打开 macOS 会提示「未识别开发者」。
-> 右键 App → **打开** → 确认即可。或在终端跑一次：
+> 麻雀没买 Apple 开发者证书（免费开源，没钱公证）。首次打开 macOS 可能提示
+> 「无法验证开发者」或「已损坏」。「已损坏」时右键打开无效，在终端跑一次即可：
 > `xattr -cr /Applications/Sparrow.app`
 
 ### Windows
