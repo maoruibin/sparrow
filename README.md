@@ -98,6 +98,7 @@ Mac uses `⌘`, Windows uses `Ctrl`:
 | `⌘/Ctrl+⇧+S` | Save as |
 | `⌘/Ctrl+E` | Toggle read / edit |
 | `⌘/Ctrl+P` | Quick switcher (recent files) |
+| `⌘/Ctrl+F` | Find & replace in file (`⌥⌘F` for replace) |
 | `⌘/Ctrl+⇧+B` | Toggle sidebar |
 | `⌘/Ctrl+W` | Close document |
 | `⌘/Ctrl+,` | Settings |

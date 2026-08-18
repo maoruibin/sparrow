@@ -15,6 +15,7 @@ import SettingsView from "./components/SettingsView";
 import WindowControls from "./components/WindowControls";
 import { ConfirmDialog, PromptDialog } from "./components/Dialog";
 import QuickSwitcher from "./components/QuickSwitcher";
+import SearchPanel from "./components/SearchPanel";
 import { isMac, isWindows, mod, modShift, basename, dirname } from "./lib/platform";
 import "./App.css";
 
@@ -168,6 +169,15 @@ export default function App() {
   const contentScrollRef = useRef<HTMLDivElement>(null);
   const renderedPathRef = useRef<string | null>(null);
   const mdRef = useRef<HTMLDivElement>(null);
+  // 纯文本预览的 <pre>(页内查找在预览模式的高亮容器)
+  const plainViewRef = useRef<HTMLPreElement>(null);
+  // 页内查找替换面板:seq 变化时重挂(重新预填/聚焦)
+  const [searchPanel, setSearchPanel] = useState<{
+    open: boolean;
+    replace: boolean;
+    query: string;
+    seq: number;
+  }>({ open: false, replace: false, query: "", seq: 0 });
   const editorViewRef = useRef<EditorView | null>(null);
 
   const docsRef = useRef<OpenDoc[]>([]);
@@ -844,6 +854,21 @@ export default function App() {
       } else if (key === ",") {
         e.preventDefault();
         setShowSettings((s) => !s);
+      } else if (key === "f") {
+        // 页内查找/替换:Option 同时按 = 直接展开替换行聚焦。面板已开时由面板自己的
+        // capture 监听接管(Cmd+F 只聚焦查找框),不会走到这里。
+        e.preventDefault();
+        e.stopPropagation();
+        const view = editorViewRef.current;
+        let q = "";
+        if (view) {
+          const { from, to } = view.state.selection.main;
+          if (to > from && to - from < 200) q = view.state.sliceDoc(from, to).replace(/\n+/g, " ");
+        } else {
+          const s = (window.getSelection()?.toString() ?? "").split("\n")[0];
+          if (s && s.length < 200) q = s;
+        }
+        setSearchPanel((p) => ({ open: true, replace: e.altKey, query: q || "", seq: p.seq + 1 }));
       }
     };
     window.addEventListener("keydown", onKey);
@@ -939,15 +964,16 @@ export default function App() {
 
   // 预览模式复制行地址：行号来自渲染时标记的 data-line（markdown.ts source_line 规则）
   const copyReadLineAddress = useCallback(
-    async (line: number | null) => {
+    async (line: number | null, endLine: number | null = null) => {
       const path = currentPathRef.current;
       if (!path) {
         showToast("请先保存文件");
         return;
       }
+      const range = line && endLine && endLine !== line ? `:${line}-${endLine}` : line ? `:${line}` : "";
       try {
-        await navigator.clipboard.writeText(line ? `${path}:${line}` : path);
-        showToast(line ? "已复制行地址" : "已复制文件路径");
+        await navigator.clipboard.writeText(path + range);
+        showToast(range ? "已复制行地址" : "已复制文件路径");
       } catch {
         showToast("复制失败");
       }
@@ -974,16 +1000,38 @@ export default function App() {
       return;
     }
 
-    // 预览模式：从点击位置向上找最近的 data-line 块元素
-    const el = (e.target as HTMLElement).closest("[data-line]");
-    const line = el ? Number((el as HTMLElement).dataset.line) : null;
+    // 预览模式：有跨块选区时取选区首尾所在行(范围地址)；否则取点击位置的块行
+    const lineOfNode = (node: Node | null): number | null => {
+      const el =
+        node?.nodeType === 1
+          ? (node as HTMLElement).closest("[data-line]")
+          : node?.parentElement?.closest("[data-line]") ?? null;
+      return el ? Number((el as HTMLElement).dataset.line) : null;
+    };
+    let line: number | null = null;
+    let endLine: number | null = null;
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && sel.rangeCount > 0) {
+      const a = lineOfNode(sel.anchorNode);
+      const f = lineOfNode(sel.focusNode);
+      if (a != null && f != null) {
+        line = Math.min(a, f);
+        endLine = Math.max(a, f);
+      } else {
+        line = a ?? f;
+      }
+    }
+    if (line == null) {
+      const el = (e.target as HTMLElement).closest("[data-line]");
+      line = el ? Number((el as HTMLElement).dataset.line) : null;
+    }
     setMenu({
       x: e.clientX,
       y: e.clientY,
       items: [
         { label: "复制", onClick: copySelectionPlain },
         { label: "separator", separator: true, onClick: () => {} },
-        { label: "复制所在行地址", onClick: () => void copyReadLineAddress(line) },
+        { label: "复制所在行地址", onClick: () => void copyReadLineAddress(line, endLine) },
       ],
     });
   };
@@ -1041,6 +1089,15 @@ export default function App() {
         },
         { label: "保存", kbd: mod() + "S", onClick: saveFile },
         { label: "另存为", kbd: modShift() + "S", onClick: () => saveAs() },
+        { label: "查找替换", kbd: mod() + "F", onClick: () => {
+          const view = editorViewRef.current;
+          let q = "";
+          if (view) {
+            const { from, to } = view.state.selection.main;
+            if (to > from && to - from < 200) q = view.state.sliceDoc(from, to).replace(/\n+/g, " ");
+          }
+          setSearchPanel((p) => ({ open: true, replace: false, query: q, seq: p.seq + 1 }));
+        } },
       ],
     });
   };
@@ -1156,7 +1213,7 @@ export default function App() {
               kind === "text" ? (
                 mode === "read" ? (
                   <div className="content-scroll">
-                    <pre className={`plain-view${settings.plainTextWrap ?? true ? "" : " nowrap"}`}>
+                    <pre ref={plainViewRef} className={`plain-view${settings.plainTextWrap ?? true ? "" : " nowrap"}`}>
                       {content}
                     </pre>
                   </div>
@@ -1229,6 +1286,20 @@ export default function App() {
           )}
         </div>
       </div>
+
+      {searchPanel.open && (
+        <SearchPanel
+          key={searchPanel.seq}
+          viewRef={editorViewRef}
+          previewRef={mode === "read" && kind === "text" ? plainViewRef : mdRef}
+          isRead={mode === "read"}
+          content={content}
+          initialQuery={searchPanel.query}
+          initialFocus={searchPanel.replace ? "replace" : "find"}
+          onToast={showToast}
+          onClose={() => setSearchPanel((p) => ({ ...p, open: false }))}
+        />
+      )}
 
       {menu && (
         <ContextMenu

@@ -1788,3 +1788,161 @@ body,
 .settings-link.danger {
   color: #e5484d;
 }
+
+/* ===== 页内查找替换面板 ===== */
+.search-panel {
+  position: fixed;
+  top: 46px;
+  right: 18px;
+  z-index: 1500;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: var(--ui-bg-menu);
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+  animation: menuIn 0.12s ease-out;
+}
+
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 280px;
+  padding: 5px 8px;
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+  color: var(--ui-fg-faint);
+}
+
+.search-box:focus-within {
+  border-color: #f59e0b;
+}
+
+.search-box.none input {
+  color: var(--ui-fg-weak);
+}
+
+.search-box.bad {
+  border-color: #e5484d;
+}
+
+.search-box input {
+  flex: 1;
+  min-width: 60px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ui-fg);
+  font-size: 13px;
+}
+
+.search-count {
+  font-size: 12px;
+  color: var(--ui-fg-faint);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.search-toggle {
+  border: none;
+  background: transparent;
+  color: var(--ui-fg-faint);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 3px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.search-toggle:hover {
+  color: var(--ui-fg);
+}
+
+.search-toggle.on {
+  background: #f59e0b;
+  color: #fff;
+}
+
+.search-icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ui-fg-weak);
+  cursor: pointer;
+}
+
+.search-icon-btn:hover {
+  background: var(--ui-active);
+  color: var(--ui-fg);
+}
+
+.search-text-btn {
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: var(--ui-active);
+  color: var(--ui-fg);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.search-text-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.icon-rot-up {
+  transform: rotate(-90deg);
+}
+
+.icon-rot-down {
+  transform: rotate(90deg);
+}
+
+/* 编辑模式：CodeMirror 命中高亮（琥珀系，当前项更深） */
+.cm-content .cm-searchMatch {
+  background: rgba(245, 158, 11, 0.18);
+  border-radius: 2px;
+}
+
+.cm-content .cm-searchMatch-selected {
+  background: rgba(245, 158, 11, 0.42);
+  outline: 1px solid rgba(245, 158, 11, 0.55);
+}
+
+/* 预览模式：mark 命中高亮 */
+mark.search-hit {
+  background: rgba(245, 158, 11, 0.18);
+  color: inherit;
+  border-radius: 2px;
+}
+
+mark.search-hit.search-hit-current {
+  background: rgba(245, 158, 11, 0.45);
+}
+
+/* 展开替换按钮：独立在最左，箭头指右（展开后转下）；替换行缩进对齐查找框 */
+.search-expand {
+  flex-shrink: 0;
+}
+
+.search-row.replace-row {
+  padding-left: 32px;
+}
