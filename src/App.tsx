@@ -937,6 +937,24 @@ export default function App() {
     }
   }, [showToast]);
 
+  // 预览模式复制行地址：行号来自渲染时标记的 data-line（markdown.ts source_line 规则）
+  const copyReadLineAddress = useCallback(
+    async (line: number | null) => {
+      const path = currentPathRef.current;
+      if (!path) {
+        showToast("请先保存文件");
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(line ? `${path}:${line}` : path);
+        showToast(line ? "已复制行地址" : "已复制文件路径");
+      } catch {
+        showToast("复制失败");
+      }
+    },
+    [showToast]
+  );
+
   const handleContextMenu = (e: React.MouseEvent) => {
     if (!active) return;
     e.preventDefault();
@@ -956,10 +974,17 @@ export default function App() {
       return;
     }
 
+    // 预览模式：从点击位置向上找最近的 data-line 块元素
+    const el = (e.target as HTMLElement).closest("[data-line]");
+    const line = el ? Number((el as HTMLElement).dataset.line) : null;
     setMenu({
       x: e.clientX,
       y: e.clientY,
-      items: [{ label: "复制", onClick: copySelectionPlain }],
+      items: [
+        { label: "复制", onClick: copySelectionPlain },
+        { label: "separator", separator: true, onClick: () => {} },
+        { label: "复制所在行地址", onClick: () => void copyReadLineAddress(line) },
+      ],
     });
   };
 
@@ -1217,7 +1242,7 @@ export default function App() {
       {showQuickSwitcher && (
         <QuickSwitcher
           recentFiles={settings.recentFiles ?? []}
-          workspaceDir={root?.path ?? null}
+          workspaceTree={root}
           pathOnly={quickSwitcherPathOnly}
           onOpen={(path) => {
             setShowQuickSwitcher(false);

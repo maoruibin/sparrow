@@ -30,6 +30,16 @@ const md = new MarkdownIt({
   },
 }).use(footnote);
 
+// 块级元素带源码行号（data-line）：预览模式右键「复制所在行地址」
+// 由点击位置向上反查源码行用。map 为 [起始行, 结束行)（0-based）。
+md.core.ruler.push("source_line", (state) => {
+  for (const t of state.tokens) {
+    if (t.map && t.nesting === 1) {
+      t.attrSet("data-line", String(t.map[0] + 1));
+    }
+  }
+});
+
 const TASK_RE = /^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\]\s+/;
 
 /** 扫描源文件里的任务列表行（- [ ] / - [x] / 1. [ ] 等），按文档顺序返回 */
@@ -48,20 +58,22 @@ md.renderer.rules.fence = (tokens, idx, options, env, self) => {
   const token = tokens[idx];
   const info = token.info ? token.info.trim() : "";
   const lang = info.split(/\s+/)[0].toLowerCase();
+  // fence 走自定义 renderer，token 自身 attrs 不会被默认实现输出，这里手动补 data-line
+  const line = token.map ? ` data-line="${token.map[0] + 1}"` : "";
   if (lang === "mermaid") {
     const encoded = encodeURIComponent(token.content);
-    return `<div class="mermaid-block" data-code="${encoded}"></div>`;
+    return `<div class="mermaid-block"${line} data-code="${encoded}"></div>`;
   }
   const rendered = defaultFence(tokens, idx, options, env, self);
   if (lang && hljs.getLanguage(lang)) {
     return rendered
       .replace("<code", `<code class="hljs"`)
-      .replace("<pre", `<pre data-lang="${md.utils.escapeHtml(lang)}"`);
+      .replace("<pre", `<pre data-lang="${md.utils.escapeHtml(lang)}"${line}`);
   }
   if (info) {
-    return rendered.replace("<pre", `<pre data-lang="${md.utils.escapeHtml(lang)}"`);
+    return rendered.replace("<pre", `<pre data-lang="${md.utils.escapeHtml(lang)}"${line}`);
   }
-  return rendered;
+  return line ? rendered.replace("<pre", `<pre${line}`) : rendered;
 };
 
 // 本地图片路径 → Tauri asset URL（同步实现，兼容 POSIX 与 Windows 盘符路径）

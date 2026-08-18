@@ -982,48 +982,6 @@ fn resolve_path(input: String, base: Option<String>) -> PathResolution {
     logged_value!("path.resolve", Some(input.as_str()), serde_json::json!({ "base": base }), resolve_path_impl(&input, base.as_deref()))
 }
 
-/// 工作区内按文件名搜索（BFS 浅层优先），复用侧栏忽略规则；
-/// 访问目录数封顶，防止巨型目录树卡住。
-#[tauri::command]
-fn search_workspace_files(root: String, query: String, limit: Option<usize>) -> Vec<String> {
-    let limit = limit.unwrap_or(8);
-    let q = query.to_lowercase();
-    let mut out: Vec<String> = Vec::new();
-    if q.is_empty() || !Path::new(&root).is_dir() {
-        return out;
-    }
-    let mut queue = std::collections::VecDeque::new();
-    queue.push_back(PathBuf::from(&root));
-    let mut visited: usize = 0;
-    while let Some(dir) = queue.pop_front() {
-        visited += 1;
-        if visited > 20_000 {
-            break;
-        }
-        let Ok(read) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for item in read.flatten() {
-            let name = item.file_name().to_string_lossy().to_string();
-            let is_dir = item.file_type().map(|t| t.is_dir()).unwrap_or(false);
-            if should_ignore(&name, is_dir) {
-                continue;
-            }
-            let path = item.path();
-            if name.to_lowercase().contains(&q) {
-                out.push(path.to_string_lossy().to_string());
-                if out.len() >= limit {
-                    return out;
-                }
-            }
-            if is_dir {
-                queue.push_back(path);
-            }
-        }
-    }
-    out
-}
-
 /// Spotlight 结果过滤系统/库目录噪声；不做扩展名白名单——
 /// 非文本文件选中后由前端定位到所在文件夹，任何类型都有意义。
 fn spotlight_noisy(path: &str) -> bool {
@@ -1035,7 +993,7 @@ fn spotlight_noisy(path: &str) -> bool {
     path.starts_with(&home_lib)
 }
 
-/// macOS Spotlight 全盘按名搜索（mdfind），毫秒级、零索引成本；仅 macOS。
+/// macOS Spotlight 按名搜索（mdfind -name），毫秒级、零索引成本；仅 macOS。
 #[cfg(target_os = "macos")]
 #[tauri::command]
 fn search_spotlight(query: String, limit: Option<usize>) -> Vec<String> {
@@ -1062,9 +1020,113 @@ fn search_spotlight(_query: String, _limit: Option<usize>) -> Vec<String> {
     Vec::new()
 }
 
+/// macOS Spotlight 全文搜索（mdfind 不带 -name：内容 + 文件名命中）。
+/// 目录对内容节无意义，过滤掉；与文件名节的重复由前端去重。
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn search_spotlight_content(query: String, limit: Option<usize>) -> Vec<String> {
+    let limit = limit.unwrap_or(5);
+    let q = query.trim();
+    if q.is_empty() {
+        return vec![];
+    }
+    let Ok(out) = std::process::Command::new("mdfind").arg(q).output() else {
+        return vec![];
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.lines()
+        .filter(|l| !l.is_empty())
+        .filter(|l| !spotlight_noisy(l))
+        .filter(|l| !Path::new(l).is_dir())
+        .take(limit)
+        .map(|l| l.to_string())
+        .collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+fn search_spotlight_content(_query: String, _limit: Option<usize>) -> Vec<String> {
+    Vec::new()
+}
+
+// ===== 工作区内容搜索（grep 式，不依赖 Spotlight 索引） =====
+
+/// 内容命中：路径 + 行号 + 该行片段（已截断）
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentHit {
+    path: String,
+    line_no: u32,
+    snippet: String,
+}
+
+/// 遍历工作区文本文件做大小写不敏感子串匹配，每个文件取首个命中行。
+/// Spotlight 对开发者目录常建不出内容索引（mdls kMDItemTextContent = null），
+/// 这里直接读文件：新保存/未索引的文件同样可搜。上限防大目录卡顿。
+fn do_search_workspace_content(root: &str, query: &str, max_hits: usize) -> Vec<ContentHit> {
+    let q = query.to_lowercase();
+    let mut hits: Vec<ContentHit> = Vec::new();
+    if q.is_empty() || !Path::new(root).is_dir() {
+        return hits;
+    }
+    let mut stack = vec![PathBuf::from(root)];
+    let mut scanned: usize = 0;
+    while let Some(dir) = stack.pop() {
+        let Ok(read) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for item in read.flatten() {
+            if hits.len() >= max_hits {
+                return hits;
+            }
+            let name = item.file_name().to_string_lossy().to_string();
+            let is_dir = item.file_type().map(|t| t.is_dir()).unwrap_or(false);
+            if should_ignore(&name, is_dir) {
+                continue;
+            }
+            let path = item.path();
+            if is_dir {
+                stack.push(path);
+                continue;
+            }
+            // 过大文件跳过（2MB）；元数据读不出来也跳过
+            let too_big = item
+                .metadata()
+                .map(|m| m.len() > 2 * 1024 * 1024)
+                .unwrap_or(true);
+            if too_big {
+                continue;
+            }
+            scanned += 1;
+            if scanned > 2000 {
+                return hits;
+            }
+            // 非 UTF-8（二进制）读取失败，自然跳过
+            let Ok(text) = fs::read_to_string(&path) else {
+                continue;
+            };
+            for (i, line) in text.lines().enumerate() {
+                if line.to_lowercase().contains(&q) {
+                    hits.push(ContentHit {
+                        path: path.to_string_lossy().to_string(),
+                        line_no: i as u32 + 1,
+                        snippet: line.trim().chars().take(120).collect(),
+                    });
+                    break;
+                }
+            }
+        }
+    }
+    hits
+}
+
+#[tauri::command]
+fn search_workspace_content(root: String, query: String) -> Vec<ContentHit> {
+    logged_value!("search.workspace_content", Some(root.as_str()), serde_json::json!({ "query": query }), do_search_workspace_content(&root, &query, 8))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    let mut builder = tauri::Builder::default()
+pub fn run() {    let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|_app| {
@@ -1143,8 +1205,9 @@ pub fn run() {
             test_image_host,
             new_file_in_dir,
             resolve_path,
-            search_workspace_files,
             search_spotlight,
+            search_spotlight_content,
+            search_workspace_content,
             install_new_file_services,
             uninstall_new_file_services,
             drain_pending_open_file,

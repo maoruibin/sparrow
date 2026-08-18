@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { FileContent, FileEntry, ImageRecord, PathResolution, Settings } from "../types";
+import type { ContentHit, FileContent, FileEntry, ImageRecord, PathResolution, Settings } from "../types";
 
 export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
@@ -14,12 +14,15 @@ export const api = {
   createTextFile: (parent: string, name: string, ext?: string) =>
     invoke<string>("create_text_file", { parent, name, ext }),
   isLikelyBinary: (path: string) => invoke<boolean>("is_likely_binary", { path }),
-  // Cmd+P 万能打开：解析路径（~ 展开、相对路径基于 base）+ 文件搜索（工作区 / Spotlight）
+  // Cmd+P 万能打开：解析路径（~ 展开、相对路径基于 base）+ 搜索（Spotlight 文件名 / 全文）
   resolvePath: (input: string, base?: string) =>
     invoke<PathResolution>("resolve_path", { input, base: base ?? null }),
-  searchWorkspaceFiles: (root: string, query: string) =>
-    invoke<string[]>("search_workspace_files", { root, query }),
   searchSpotlight: (query: string) => invoke<string[]>("search_spotlight", { query }),
+  searchSpotlightContent: (query: string) =>
+    invoke<string[]>("search_spotlight_content", { query }),
+  // 工作区内容 grep（不依赖 Spotlight 索引，返回行号与片段）
+  searchWorkspaceContent: (root: string, query: string) =>
+    invoke<ContentHit[]>("search_workspace_content", { root, query }),
   createDirectory: (parent: string, name: string) =>
     invoke<string>("create_directory", { parent, name }),
   renamePath: (path: string, newName: string) =>

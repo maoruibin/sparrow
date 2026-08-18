@@ -13,6 +13,13 @@ export interface PathResolution {
   ext: string | null;
 }
 
+/** 工作区内容搜索命中：路径 + 行号 + 该行片段 */
+export interface ContentHit {
+  path: string;
+  lineNo: number;
+  snippet: string;
+}
+
 /** 文档类型：md 走 Markdown 渲染，text 走纯文本视图 */
 export type DocKind = "md" | "text";
 
