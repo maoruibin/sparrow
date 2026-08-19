@@ -172,7 +172,7 @@ a { color: inherit; text-decoration: none; }
 }
 
 .version-line {
-  font-size: 13px; color: var(--fg-faint); margin-bottom: 30px;
+  font-size: 13px; color: var(--fg-faint); margin-bottom: 10px;
 }
 .version-line a { text-decoration: underline; text-underline-offset: 2px; }
 .version-line .tag {
@@ -271,6 +271,23 @@ section { max-width: var(--maxw); margin: 0 auto; padding: 70px 24px; }
 
 /* Mobile（手机端彩蛋） */
 .mobile { padding: 30px 24px 10px; }
+
+/* macOS Gatekeeper 提示（hero 下载按钮下方） */
+.mac-hint {
+  margin: 0 auto 26px;
+  max-width: 640px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--fg-faint);
+}
+.mac-hint code {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--fg-weak);
+}
 .mobile-card {
   display: flex;
   align-items: center;
