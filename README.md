@@ -1,135 +1,153 @@
 <div align="center">
 
-# Sparrow
+# 麻雀 Sparrow
 
-### It's just Markdown. Don't hire a deity.
+### 写个 Markdown，不用请尊佛。
 
-A tiny, fast, local-first Markdown reader & editor for macOS and Windows.
+极简、极速、本地优先的 Markdown 阅读器 & 编辑器 · macOS + Windows。
 
-Under 10MB · Boots in a blink · No account · No cloud · No telemetry
+不到 10 兆 · 秒开 · 不要账号 · 不联网 · 不偷瞄你
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![macOS](https://img.shields.io/badge/platform-macOS-lightgrey.svg)](https://github.com/maoruibin/sparrow/releases/latest)
 [![Windows](https://img.shields.io/badge/platform-Windows-blue.svg)](https://github.com/maoruibin/sparrow/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/maoruibin/sparrow/total.svg)](https://github.com/maoruibin/sparrow/releases/latest)
 
-[⬇ Download](#download--install) · [🌐 Website](https://maoruibin.github.io/sparrow/) · [✨ Features](#features) · [⭐ Star](https://github.com/maoruibin/sparrow)
+[⬇ 下载](#下载安装) · [🌐 官网](https://maoruibin.github.io/sparrow/) · [✨ 功能](#功能) · [⭐ Star](https://github.com/maoruibin/sparrow)
 
-**English** · [简体中文](./README.zh-CN.md)
+[English](./README.en.md) · **简体中文**
 
 </div>
 
 ---
 
-Your tools should serve you — not the other way around. Sparrow (麻雀) is a 10MB bird that mops the floor with bloated Markdown heavyweights. Open a file, read it beautifully, jot a note, paste an image, done. **Free. Open source. Local. Minimal.**
+记住一句话——**工具是伺候你的，不是你伺候工具。**
 
-> 写个 Markdown，不用请尊佛。
+麻雀 Sparrow，一只不到 10 兆的小鸟，干翻一票臃肿的 Markdown 大家伙。打开文件，读得漂亮；随手记一笔，粘张图，齐活。**免费、开源、本地、极简。**
 
-## Why Sparrow
+> It's just Markdown. Don't hire a deity.
 
-You just want to read or write some Markdown. You probably don't want to:
+## 凭什么是麻雀
 
-- **Pay** for a Markdown editor — Typora went paid.
-- **Boot a 100MB+ IDE** to glance at one note — VS Code takes long enough to make tea.
-- **Sign in, sync, or upload** your notes to someone's server.
+说白了，你就想安安静静看篇 Markdown——凭什么还要：
 
-Sparrow exists to fix that. It lands on your desktop and stays out of the way.
+- **花钱**买编辑器？Typora 早收费了。
+- **开机等半天**就为看一眼笔记？VS Code 启动一次够你泡杯茶。
+- **注册账号、联网同步**，把你的笔记往别人服务器上送？
 
-| | Sparrow | Typora | VS Code |
+麻雀就是来解恨的。落在你桌面上，干完活就走，不添堵。
+
+| | 麻雀 Sparrow | Typora | VS Code |
 | :--- | :---: | :---: | :---: |
-| Install size | **~10MB** | ~80MB | ~100MB+ |
-| Price | **Free** | Paid | Free |
-| Open source | **Yes** | No | Yes |
-| Startup | **Instant** | Fast | Slow |
-| Markdown out of the box | ✅ | ✅ | needs extension |
+| 安装体积 | **~10 兆** | ~80 兆 | ~100 兆+ |
+| 价格 | **免费** | 收费 | 免费 |
+| 开源 | **是** | 否 | 是 |
+| 启动 | **秒开** | 快 | 慢 |
+| 开箱即读 Markdown | ✅ | ✅ | 需装插件 |
 
-## Screenshots
+## 截图
 
-<!-- TODO: drop screenshots into docs/screenshots/ and link here -->
+<!-- TODO: 把截图放进 docs/screenshots/ 再把链接接上 -->
 <!-- ![hero](docs/screenshots/hero.png) -->
 
-> 📸 Screenshots coming soon.
+> 📸 截图稍后补上。
 
-## Features
+## 功能
 
-- **📖 Reading first** — markdown-it rendering + GFM (tables, task lists, strikethrough, footnotes)
-- **🎨 Code highlighting** — highlight.js, common languages, light/dark adaptive
-- **📊 Diagrams** — Mermaid lazy-loaded, only when you actually use it
-- **✏️ Source editing** — CodeMirror 6, toggle read/edit with `⌘/Ctrl+E`
-- **🌲 File tree** — drag a folder in, get a directory tree; right-click to create / rename / delete
-- **📑 Multi-tab** — open many docs at once; reopen where you left off after restart
-- **🖼️ Image hosting** — paste or drag an image → upload to S3-compatible storage, or save locally
-- **🗂️ Plain text too** — `.txt`, `.json`, `.log`, code files… open and edit anything text
-- **🌙 Themes** — light / dark / follow system
-- **🍎 Native feel** — macOS traffic lights / Windows frameless custom title bar with built-in MiSans font
-- **🪶 Deeply integrated** — Finder "New File" Quick Action (macOS), `.md`/`.txt` file associations, single-instance forwarding
+- **📖 阅读优先** — markdown-it 渲染 + GFM（表格 / 任务列表 / 删除线 / 脚注）
+- **🎨 代码高亮** — highlight.js 常用语言，亮暗主题自适应
+- **📊 流程图** — Mermaid 懒加载，遇到才加载，不拖累启动
+- **✏️ 源码编辑** — CodeMirror 6，`⌘/Ctrl+E` 阅读编辑一键切
+- **🌲 文件树** — 拖文件夹进来就是目录树，右键新建 / 重命名 / 删除
+- **📑 多标签** — 同时开多个文档，重启后接着上次的来
+- **🖼️ 图床** — 粘贴 / 拖拽图片 → 上传 S3 兼容存储，或存本地 assets
+- **🗂️ 纯文本也行** — `.txt`、`.json`、`.log`、各种代码文件，都能开能改
+- **🌙 主题** — 亮 / 暗 / 跟随系统
+- **🍎 原生体验** — Mac 红绿灯 / Windows 无边框自绘标题栏 + 内置 MiSans 字体
+- **🪶 深度集成** — Finder 右键「新建文件」、`.md`/`.txt` 文件关联、单实例转发
 
-## Download & Install
+## 下载安装
 
-Latest release: **[github.com/maoruibin/sparrow/releases/latest](https://github.com/maoruibin/sparrow/releases/latest)**
+最新版：**[github.com/maoruibin/sparrow/releases/latest](https://github.com/maoruibin/sparrow/releases/latest)**
 
 ### macOS
 
-Download the `.dmg` for your chip:
+按你的芯片选 dmg：
 
-- **Apple Silicon (M1/M2/M3…)** → `*_aarch64.dmg`
+- **Apple Silicon（M1/M2/M3…）** → `*_aarch64.dmg`
 - **Intel** → `*_x64.dmg`
 
-> Sparrow is not notarized (free & open source, no paid cert). On first launch macOS may say
-> "cannot verify the developer" or "app is damaged". When "damaged" appears, right-click → Open
-> won't help — run this once in Terminal:
-> `xattr -cr /Applications/Sparrow.app`
+#### 首次打开被 macOS 拦下？
+
+麻雀免费开源，没买 Apple 开发者证书（$99/年）做公证，首次打开可能被 Gatekeeper 拦。分两种情况：
+
+**提示「无法验证开发者 / 来自身份不明的开发者」**（v1.0.6 及以后常见）：
+
+1. 在「应用程序」里**右键** Sparrow → **打开**，弹窗里再点一次**打开**；
+2. 或到 **系统设置 → 隐私与安全性**，拉到底点「仍要打开」。
+
+**提示「已损坏，应移到废纸篓」**（旧版本常见，右键打开无效）：
+
+1. 打开「终端」（聚焦搜索输入 `终端` 或 `Terminal` 回车）；
+2. 粘贴这行命令，回车：
+
+   ```bash
+   xattr -cr /Applications/Sparrow.app
+   ```
+
+3. 再正常打开 Sparrow。
+
+> 应用本身没有问题——这是 macOS 对未公证应用的例行安检，命令只是摘掉下载带来的隔离标记。
 
 ### Windows
 
-Download `*_x64-setup.exe` (NSIS installer, installs per-user — **no admin required**).
+下载 `*_x64-setup.exe`（NSIS 安装包，按用户安装，**不用管理员权限**）。
 
-## Keyboard Shortcuts
+## 快捷键
 
-Mac uses `⌘`, Windows uses `Ctrl`:
+Mac 用 `⌘`，Windows 用 `Ctrl`：
 
-| Key | Action |
+| 按键 | 功能 |
 | :--- | :--- |
-| `⌘/Ctrl+O` | Open file |
-| `⌘/Ctrl+⇧+O` | Open folder |
-| `⌘/Ctrl+N` | New window |
-| `⌘/Ctrl+T` | New file |
-| `⌘/Ctrl+S` | Save |
-| `⌘/Ctrl+⇧+S` | Save as |
-| `⌘/Ctrl+E` | Toggle read / edit |
-| `⌘/Ctrl+P` | Quick switcher (recent files) |
-| `⌘/Ctrl+F` | Find & replace in file (`⌥⌘F` for replace) |
-| `⌘/Ctrl+⇧+B` | Toggle sidebar |
-| `⌘/Ctrl+W` | Close document |
-| `⌘/Ctrl+,` | Settings |
+| `⌘/Ctrl+O` | 打开文件 |
+| `⌘/Ctrl+⇧+O` | 打开文件夹 |
+| `⌘/Ctrl+N` | 新建文件 |
+| `⌘/Ctrl+S` | 保存 |
+| `⌘/Ctrl+⇧+S` | 另存为 |
+| `⌘/Ctrl+E` | 切换阅读 / 编辑 |
+| `⌘/Ctrl+P` | 快速切换（最近文件） |
+| `⌘/Ctrl+F` | 页内查找 / 替换（`⌥⌘F` 直达替换） |
+| `⌘/Ctrl+⇧+B` | 切换侧边栏 |
+| `⌘/Ctrl+W` | 关闭文档 |
+| `⌘/Ctrl+,` | 设置 |
 
-## Development
+## 本地开发
 
 ```bash
 pnpm install
 pnpm tauri dev
 ```
 
-Build for the current platform:
+构建当前平台：
 
 ```bash
 pnpm tauri build
 ```
 
-Releases are produced by CI: push a `v*` tag → [`.github/workflows/release.yml`](./.github/workflows/release.yml) builds macOS (aarch64 + x86_64) and Windows (x64) and attaches them to a draft GitHub Release.
+发版走 CI：推一个 `v*` tag → [`.github/workflows/release.yml`](./.github/workflows/release.yml) 自动构建 macOS（aarch64 + x86_64）和 Windows（x64），挂到草稿 Release 上。
 
-## Tech Stack
+## 技术栈
 
 Tauri 2 · React 19 · markdown-it · highlight.js · Mermaid · CodeMirror 6 · Rust
 
-## Contributing
+## 贡献
 
-Issues and PRs are welcome. For UI work, read [`design.md`](./design.md) first — it's the single source of truth for layout, type, color tokens, icons and motion.
+欢迎提 Issue 和 PR。改 UI 前先读 [`design.md`](./design.md)——布局、排版、色彩 token、图标、动效的唯一标准都在里面。
 
-## License
+## 开源协议
 
 [MIT](./LICENSE) © 2026 gudong
 
-## Brand Story
+## 品牌故事
 
-> A sparrow taps the window — *dong, dong*. It's the first bird to leave the Dong-Dong flock (仓咚咚、听咚咚、梦咚咚): the others all live up in the cloud, but this one insisted on landing right on your desktop. Small thing, long flight. It just wants to keep you company while you write.
+> 麻雀啄窗，咚咚作响。这是咚咚家飞出来的第一只鸟——仓咚咚、听咚咚、梦咚咚都在云端待着，就它偏要往桌面儿上落。别嫌它不起眼，小麻雀，飞得远。它就想陪你在电脑前多待会儿。
