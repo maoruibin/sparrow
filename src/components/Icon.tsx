@@ -24,7 +24,8 @@ type IconName =
   | "winMinimize"
   | "winMaximize"
   | "winRestore"
-  | "log";
+  | "log"
+  | "stretch";
 
 const PATHS: Record<IconName, string[]> = {
   folder: [
@@ -64,6 +65,7 @@ const PATHS: Record<IconName, string[]> = {
   winMaximize: ["M3.5 3.5h9v9h-9z"],
   winRestore: ["M3 10.8V4.3a1.3 1.3 0 0 1 1.3-1.3h6.5", "M5.5 5.5h7v7h-7z"],
   log: ["M4 2.5h5l3 3v8H4z", "M9 2.5v3h3", "M6 8h4M6 10h4M6 12h2.5"],
+  stretch: ["M2 6v4M14 6v4M5 8h6"],
 };
 
 interface IconProps {

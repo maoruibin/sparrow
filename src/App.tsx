@@ -217,6 +217,7 @@ export default function App() {
   const lineNumbersOn = settings.lineNumbers ?? true;
   const tabSize = settings.tabSize ?? 4;
   const editorWrap = settings.editorWrap ?? true;
+  const contentWidth = settings.contentWidth ?? "narrow";
   const editorLanguage = kind === "md" ? "md" : (languageNameForPath(currentPath) ?? "text");
 
   const setTitle = useCallback((name: string | null) => {
@@ -292,6 +293,10 @@ export default function App() {
       return merged;
     });
   }, []);
+
+  const toggleContentWidth = useCallback(() => {
+    saveSettings({ contentWidth: contentWidth === "narrow" ? "wide" : "narrow" });
+  }, [contentWidth, saveSettings]);
 
   const persistDocs = useCallback(
     (nextDocs: OpenDoc[], nextActiveId: string | null) => {
@@ -1136,6 +1141,10 @@ export default function App() {
           kbd: mod() + "E",
           onClick: toggleSource,
         },
+        {
+          label: contentWidth === "narrow" ? "宽屏模式" : "窄屏模式",
+          onClick: toggleContentWidth,
+        },
         { label: "separator", separator: true, onClick: () => {} },
         { label: "打开文件", kbd: mod() + "O", onClick: pickFile },
         { label: "打开文件夹", kbd: modShift() + "O", onClick: () => void openFolder() },
@@ -1226,6 +1235,14 @@ export default function App() {
           >
             <Icon name="panel" size={16} />
           </button>
+          <button
+            className={`tb-icon${contentWidth === "wide" ? " active" : ""}`}
+            title={contentWidth === "narrow" ? "宽屏模式" : "窄屏模式"}
+            aria-label={contentWidth === "narrow" ? "切换到宽屏模式" : "切换到窄屏模式"}
+            onClick={toggleContentWidth}
+          >
+            <Icon name="stretch" size={16} />
+          </button>
           <button className="tb-icon" title="更多" aria-label="更多" onClick={openMoreMenu}>
             <Icon name="more" size={16} />
           </button>
@@ -1248,7 +1265,7 @@ export default function App() {
             onToast={showToast}
           />
         )}
-        <div className="content" onContextMenu={handleContextMenu}>
+        <div className={`content${contentWidth === "wide" ? " wide" : ""}`} onContextMenu={handleContextMenu}>
           {docs.length > 0 && (
             <div className="tabbar">
               <div className="tabbar-tabs">

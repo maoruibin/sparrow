@@ -63,6 +63,8 @@ export interface Settings {
   tabSize?: number;
   /** 编辑器是否自动换行 */
   editorWrap?: boolean;
+  /** 内容区宽度模式：narrow 为居中窄栏，wide 为尽量占满可用空间 */
+  contentWidth?: "narrow" | "wide";
   /** 新建文件默认类型 */
   newFileType?: "md" | "txt";
   /** Finder 右键「新建文件」总开关（阶段 C 接通） */

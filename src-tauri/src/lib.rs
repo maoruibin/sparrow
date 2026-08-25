@@ -67,6 +67,8 @@ pub struct Settings {
     #[serde(default)]
     plain_text_wrap: Option<bool>,
     #[serde(default)]
+    content_width: Option<String>,
+    #[serde(default)]
     new_file_menu_enabled: Option<bool>,
     #[serde(default)]
     new_file_types: Vec<String>,

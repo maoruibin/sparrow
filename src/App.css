@@ -215,11 +215,19 @@ body,
   padding: 0 40px;
 }
 
+.content.wide .content-scroll {
+  padding: 0 24px;
+}
+
 .md-container {
   width: 100%;
   max-width: 780px;
   padding: 48px 12px 96px;
   outline: none;
+}
+
+.content.wide .md-container {
+  max-width: none;
 }
 
 /* 纯文本视图（非 Markdown 文件的只读展示） */
@@ -235,6 +243,10 @@ body,
   white-space: pre-wrap;
   word-break: break-word;
   tab-size: 4;
+}
+
+.content.wide .plain-view {
+  max-width: none;
 }
 
 /* 拖拽高亮 */
@@ -323,6 +335,10 @@ body,
   padding: 0 40px;
 }
 
+.content.wide .edit-container {
+  padding: 0 24px;
+}
+
 .edit-container .cm-editor {
   width: 100%;
   max-width: 780px;
@@ -330,6 +346,10 @@ body,
   min-height: 0;
   font-size: 14.5px;
   line-height: 1.75;
+}
+
+.content.wide .edit-container .cm-editor {
+  max-width: none;
 }
 
 .edit-container .cm-scroller {
