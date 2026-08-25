@@ -182,6 +182,7 @@ export default function App() {
   const toastTimer = useRef<number | null>(null);
 
   const contentScrollRef = useRef<HTMLDivElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
   const renderedPathRef = useRef<string | null>(null);
   const mdRef = useRef<HTMLDivElement>(null);
   // 纯文本预览的 <pre>(页内查找在预览模式的高亮容器)
@@ -286,6 +287,14 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = resolvedTheme;
   }, [resolvedTheme]);
+
+  useEffect(() => {
+    if (!activeId) return;
+    const tab = tabsRef.current?.querySelector<HTMLElement>(
+      `[data-tab-id="${CSS.escape(activeId)}"]`
+    );
+    tab?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+  }, [activeId, docs.length]);
 
   const saveSettings = useCallback((next: Partial<Settings>) => {
     setSettings((prev) => {
@@ -1263,10 +1272,11 @@ export default function App() {
         <div className={`content ${contentWidth ?? "normal"}`} onContextMenu={handleContextMenu}>
           {docs.length > 0 && (
             <div className="tabbar">
-              <div className="tabbar-tabs">
+              <div className="tabbar-tabs" ref={tabsRef}>
                 {docs.map((d) => (
                   <div
                     key={d.id}
+                    data-tab-id={d.id}
                     className={`tab${d.id === activeId ? " active" : ""}`}
                     title={d.path ?? ""}
                     onClick={() => switchDoc(d.id)}

@@ -63,6 +63,7 @@ export default function MarkdownEditor({
   onScrollerRef.current = onScroller;
   const onPasteImageRef = useRef(onPasteImage);
   onPasteImageRef.current = onPasteImage;
+  const suppressOnChangeRef = useRef(false);
   const valueRef = useRef(value);
   valueRef.current = value;
   const languageRef = useRef(language);
@@ -86,7 +87,7 @@ export default function MarkdownEditor({
         // 页内查找：状态 + 命中高亮（无 keymap/panel，快捷键与 UI 由 App 层自绘）
         search(),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged) {
+          if (update.docChanged && !suppressOnChangeRef.current) {
             onChangeRef.current(update.state.doc.toString());
           }
         }),
@@ -178,9 +179,14 @@ export default function MarkdownEditor({
   useEffect(() => {
     const view = viewRef.current;
     if (view && view.state.doc.toString() !== value) {
-      view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert: value },
-      });
+      suppressOnChangeRef.current = true;
+      try {
+        view.dispatch({
+          changes: { from: 0, to: view.state.doc.length, insert: value },
+        });
+      } finally {
+        suppressOnChangeRef.current = false;
+      }
     }
   }, [value]);
 
