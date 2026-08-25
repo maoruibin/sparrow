@@ -36,10 +36,32 @@ body,
 .sidebar {
   width: 250px;
   min-width: 180px;
+  position: relative;
   display: flex;
   flex-direction: column;
   background: var(--ui-bg-side);
   border-right: 1px solid var(--ui-border);
+  user-select: none;
+}
+
+.sidebar-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 5px;
+  height: 100%;
+  cursor: col-resize;
+  background: transparent;
+  z-index: 2;
+}
+
+.sidebar-resizer:hover,
+.sidebar-resizer:active {
+  background: var(--ui-accent-soft);
+}
+
+body.sidebar-resizing {
+  cursor: col-resize;
   user-select: none;
 }
 

@@ -354,6 +354,25 @@ fn get_home_dir() -> String {
     home_dir().to_string_lossy().to_string()
 }
 
+/// 判断截断的字节串是否是一个合法 UTF-8 字符的前缀。
+/// is_likely_binary 只读前 8KB，可能正好把最后一个多字节字符截断，不能据此判为二进制。
+fn is_utf8_sequence_prefix(bytes: &[u8]) -> bool {
+    let Some(&first) = bytes.first() else {
+        return true;
+    };
+    let expected = match first {
+        0x00..=0x7f => 1,
+        0xc2..=0xdf => 2,
+        0xe0..=0xef => 3,
+        0xf0..=0xf4 => 4,
+        _ => return false,
+    };
+    bytes.len() < expected
+        && bytes[1..]
+            .iter()
+            .all(|byte| (0x80..=0xbf).contains(byte))
+}
+
 /// 轻量判断文件是否为二进制（含 NUL 字节，或前 8KB 无法 UTF-8 解码）。
 /// 读取出错时返回 false，交给后续 read_text_file 报错。
 #[tauri::command]
@@ -367,7 +386,14 @@ fn is_likely_binary(path: String) -> bool {
     if data.contains(&0u8) {
         return true;
     }
-    std::str::from_utf8(data).is_err()
+    match std::str::from_utf8(data) {
+        Ok(_) => false,
+        Err(err) => {
+            let suffix = &data[err.valid_up_to()..];
+            !(err.valid_up_to() + err.error_len().unwrap_or(0) == data.len()
+                && is_utf8_sequence_prefix(suffix))
+        }
+    }
 }
 
 fn sparrow_temp_dir() -> PathBuf {

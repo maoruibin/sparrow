@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { FileEntry } from "../types";
 import { api } from "../lib/tauri";
 import { isMac } from "../lib/platform";
@@ -45,6 +45,27 @@ export default function Sidebar({
 }: SidebarProps) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [renaming, setRenaming] = useState<{ path: string; name: string } | null>(null);
+  const [width, setWidth] = useState(250);
+  const resizeRef = useRef<{ startX: number; startWidth: number } | null>(null);
+
+  const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    resizeRef.current = { startX: e.clientX, startWidth: width };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    document.body.classList.add("sidebar-resizing");
+  };
+
+  const moveResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!resizeRef.current) return;
+    const next = resizeRef.current.startWidth + e.clientX - resizeRef.current.startX;
+    const max = Math.max(180, window.innerWidth - 320);
+    setWidth(Math.max(180, Math.min(max, next)));
+  };
+
+  const endResize = () => {
+    resizeRef.current = null;
+    document.body.classList.remove("sidebar-resizing");
+  };
 
   const copyPath = (entry: FileEntry) => {
     navigator.clipboard.writeText(entry.path);
@@ -128,7 +149,7 @@ export default function Sidebar({
   };
 
   return (
-    <div className="sidebar">
+    <div className="sidebar" style={{ width }}>
       <div className="sidebar-header">
         <span className="title">{root ? root.name : "未打开文件夹"}</span>
         <button className="icon-btn" title="打开文件夹" aria-label="打开文件夹" onClick={onOpenDir}>
@@ -154,6 +175,15 @@ export default function Sidebar({
           <div className="tree-empty">点击右上按钮或拖拽文件夹到窗口</div>
         )}
       </div>
+
+      <div
+        className="sidebar-resizer"
+        title="拖动调整侧边栏宽度"
+        onPointerDown={startResize}
+        onPointerMove={moveResize}
+        onPointerUp={endResize}
+        onPointerCancel={endResize}
+      />
 
       {menu && (
         <ContextMenu
