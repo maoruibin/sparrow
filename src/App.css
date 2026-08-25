@@ -344,36 +344,53 @@ body,
 }
 
 .content-width-picker {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--ui-border);
+  border-radius: 9px;
+  background: var(--ui-bg-side);
 }
 
 .content-width-option {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  min-width: 58px;
-  padding: 8px 6px 6px;
-  border: none;
-  border-radius: 6px;
+  gap: 5px;
+  min-width: 64px;
+  min-height: 52px;
+  padding: 7px 8px 6px;
+  border: 1px solid transparent;
+  border-radius: 7px;
   background: transparent;
   color: var(--ui-fg-weak);
   font-size: 11px;
+  font-weight: 500;
   cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease,
+    box-shadow 0.12s ease, transform 0.12s ease;
 }
 
 .content-width-option:hover {
   background: var(--ui-hover);
   color: var(--ui-fg);
+  border-color: var(--ui-border);
 }
 
 .content-width-option.active {
-  background: var(--ui-active);
-  color: var(--ui-accent);
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+}
+
+.content-width-option.active:hover {
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+  color: #fff;
 }
 
 /* ===== 编辑模式 ===== */
