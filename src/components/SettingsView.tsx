@@ -13,7 +13,7 @@ type Theme = "system" | "light" | "dark";
 type OpenMode = "read" | "edit";
 type NewType = "md" | "txt";
 type TabSize = "2" | "4";
-type ContentWidth = "narrow" | "wide";
+type ContentWidth = "compact" | "normal" | "wide";
 
 const NAV: { id: Section; label: string }[] = [
   { id: "general", label: "通用" },
@@ -106,7 +106,7 @@ export default function SettingsView({
   const tabSize: number = settings.tabSize ?? 4;
   const tabSizeValue: TabSize = tabSize === 2 ? "2" : "4";
   const editorWrap = settings.editorWrap ?? true;
-  const contentWidth: ContentWidth = settings.contentWidth ?? "narrow";
+  const contentWidth: ContentWidth = settings.contentWidth ?? "normal";
   const plainTextWrap = settings.plainTextWrap ?? true;
   const newFileType: NewType = settings.newFileType ?? "md";
   const menuOn = settings.newFileMenuEnabled ?? false;
@@ -325,7 +325,8 @@ export default function SettingsView({
                 value={contentWidth}
                 onChange={(v) => onChange({ contentWidth: v })}
                 options={[
-                  { value: "narrow", label: "窄屏" },
+                  { value: "compact", label: "紧凑" },
+                  { value: "normal", label: "正常" },
                   { value: "wide", label: "宽屏" },
                 ]}
               />

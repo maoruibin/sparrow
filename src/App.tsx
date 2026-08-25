@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { EditorView } from "@codemirror/view";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { listen } from "@tauri-apps/api/event";
@@ -17,6 +17,7 @@ import { ConfirmDialog, PromptDialog } from "./components/Dialog";
 import QuickSwitcher from "./components/QuickSwitcher";
 import SearchPanel from "./components/SearchPanel";
 import GoToLine from "./components/GoToLine";
+import ContentWidthPicker from "./components/ContentWidthPicker";
 import { isMac, isWindows, mod, modShift, basename, dirname } from "./lib/platform";
 import { languageNameForPath } from "./lib/editorLanguages";
 import "./App.css";
@@ -28,6 +29,7 @@ interface MenuState {
   x: number;
   y: number;
   items?: MenuItem[];
+  header?: ReactNode;
 }
 
 type DialogState =
@@ -217,7 +219,7 @@ export default function App() {
   const lineNumbersOn = settings.lineNumbers ?? true;
   const tabSize = settings.tabSize ?? 4;
   const editorWrap = settings.editorWrap ?? true;
-  const contentWidth = settings.contentWidth ?? "narrow";
+  const contentWidth = settings.contentWidth ?? "normal";
   const editorLanguage = kind === "md" ? "md" : (languageNameForPath(currentPath) ?? "text");
 
   const setTitle = useCallback((name: string | null) => {
@@ -294,9 +296,13 @@ export default function App() {
     });
   }, []);
 
-  const toggleContentWidth = useCallback(() => {
-    saveSettings({ contentWidth: contentWidth === "narrow" ? "wide" : "narrow" });
-  }, [contentWidth, saveSettings]);
+  const setContentWidth = useCallback(
+    (value: Settings["contentWidth"]) => {
+      if (!value) return;
+      saveSettings({ contentWidth: value });
+    },
+    [saveSettings]
+  );
 
   const persistDocs = useCallback(
     (nextDocs: OpenDoc[], nextActiveId: string | null) => {
@@ -1131,6 +1137,12 @@ export default function App() {
     setMenu({
       x: rect.right,
       y: rect.bottom + 4,
+      header: (
+        <ContentWidthPicker
+          value={contentWidth ?? "normal"}
+          onChange={(v) => setContentWidth(v)}
+        />
+      ),
       items: [
         { label: "新建窗口", kbd: mod() + "N", onClick: () => void api.newWindow() },
         { label: "新建文件", kbd: mod() + "T", onClick: newDoc },
@@ -1140,10 +1152,6 @@ export default function App() {
           label: mode === "read" ? "查看源码" : "返回预览",
           kbd: mod() + "E",
           onClick: toggleSource,
-        },
-        {
-          label: contentWidth === "narrow" ? "宽屏模式" : "窄屏模式",
-          onClick: toggleContentWidth,
         },
         { label: "separator", separator: true, onClick: () => {} },
         { label: "打开文件", kbd: mod() + "O", onClick: pickFile },
@@ -1235,14 +1243,6 @@ export default function App() {
           >
             <Icon name="panel" size={16} />
           </button>
-          <button
-            className={`tb-icon${contentWidth === "wide" ? " active" : ""}`}
-            title={contentWidth === "narrow" ? "宽屏模式" : "窄屏模式"}
-            aria-label={contentWidth === "narrow" ? "切换到宽屏模式" : "切换到窄屏模式"}
-            onClick={toggleContentWidth}
-          >
-            <Icon name="stretch" size={16} />
-          </button>
           <button className="tb-icon" title="更多" aria-label="更多" onClick={openMoreMenu}>
             <Icon name="more" size={16} />
           </button>
@@ -1265,7 +1265,7 @@ export default function App() {
             onToast={showToast}
           />
         )}
-        <div className={`content${contentWidth === "wide" ? " wide" : ""}`} onContextMenu={handleContextMenu}>
+        <div className={`content ${contentWidth ?? "normal"}`} onContextMenu={handleContextMenu}>
           {docs.length > 0 && (
             <div className="tabbar">
               <div className="tabbar-tabs">
@@ -1399,6 +1399,7 @@ export default function App() {
         <ContextMenu
           x={menu.x}
           y={menu.y}
+          header={menu.header}
           items={menu.items ?? []}
           onClose={() => setMenu(null)}
         />

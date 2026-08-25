@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 export interface MenuItem {
   label: string;
@@ -12,10 +12,11 @@ interface ContextMenuProps {
   x: number;
   y: number;
   items: MenuItem[];
+  header?: ReactNode;
   onClose: () => void;
 }
 
-export default function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
+export default function ContextMenu({ x, y, items, header, onClose }: ContextMenuProps) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -48,6 +49,7 @@ export default function ContextMenu({ x, y, items, onClose }: ContextMenuProps) 
 
   return (
     <div className="context-menu" ref={ref} style={{ left: x, top: y }}>
+      {header && <div className="context-menu-header">{header}</div>}
       {items.map((item, i) =>
         item.separator ? (
           <div className="menu-sep" key={i} />

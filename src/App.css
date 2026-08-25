@@ -219,6 +219,10 @@ body,
   padding: 0 24px;
 }
 
+.content.compact .content-scroll {
+  padding: 0 24px;
+}
+
 .md-container {
   width: 100%;
   max-width: 780px;
@@ -228,6 +232,10 @@ body,
 
 .content.wide .md-container {
   max-width: none;
+}
+
+.content.compact .md-container {
+  max-width: 640px;
 }
 
 /* 纯文本视图（非 Markdown 文件的只读展示） */
@@ -247,6 +255,10 @@ body,
 
 .content.wide .plain-view {
   max-width: none;
+}
+
+.content.compact .plain-view {
+  max-width: 720px;
 }
 
 /* 拖拽高亮 */
@@ -325,6 +337,45 @@ body,
   font-family: var(--font-mono);
 }
 
+.context-menu-header {
+  padding: 6px;
+  border-bottom: 1px solid var(--ui-border);
+  margin-bottom: 4px;
+}
+
+.content-width-picker {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.content-width-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 58px;
+  padding: 8px 6px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ui-fg-weak);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.content-width-option:hover {
+  background: var(--ui-hover);
+  color: var(--ui-fg);
+}
+
+.content-width-option.active {
+  background: var(--ui-active);
+  color: var(--ui-accent);
+}
+
 /* ===== 编辑模式 ===== */
 .edit-container {
   flex: 1;
@@ -339,6 +390,10 @@ body,
   padding: 0 24px;
 }
 
+.content.compact .edit-container {
+  padding: 0 24px;
+}
+
 .edit-container .cm-editor {
   width: 100%;
   max-width: 780px;
@@ -350,6 +405,10 @@ body,
 
 .content.wide .edit-container .cm-editor {
   max-width: none;
+}
+
+.content.compact .edit-container .cm-editor {
+  max-width: 640px;
 }
 
 .edit-container .cm-scroller {
