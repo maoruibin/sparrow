@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { EditorView } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
 import {
   SearchQuery,
   setSearchQuery,
@@ -56,6 +56,12 @@ export default function SearchPanel({
     query
       ? new SearchQuery({ search: query, caseSensitive, regexp, wholeWord, replace: replaceText })
       : new SearchQuery({ search: "" });
+
+  /** 编辑模式：把当前命中滚动到视口中央，避免被顶部搜索面板遮挡或落在可视区外 */
+  const centerCurrentEdit = (v: EditorView) => {
+    const head = v.state.selection.main.head;
+    v.dispatch({ effects: EditorView.scrollIntoView(head, { y: "center" }) });
+  };
 
   /** 编辑模式计数：全量扫文档 + 按光标位置算当前序号 */
   const recountEdit = () => {
@@ -184,7 +190,10 @@ export default function SearchPanel({
       if (!v) return;
       v.dispatch({ effects: setSearchQuery.of(cmQuery()) });
       // 关键词变化:选中第一个命中并滚到可见(增量查找体验)
-      if (query && shouldJump) findNext(v);
+      if (query && shouldJump) {
+        findNext(v);
+        centerCurrentEdit(v);
+      }
       recountEdit();
     }, 150);
     return () => clearTimeout(t);
@@ -217,6 +226,7 @@ export default function SearchPanel({
     const v = viewRef.current;
     if (!v || !query) return;
     findNext(v);
+    centerCurrentEdit(v);
     recountEdit();
   };
 
@@ -228,6 +238,7 @@ export default function SearchPanel({
     const v = viewRef.current;
     if (!v || !query) return;
     findPrevious(v);
+    centerCurrentEdit(v);
     recountEdit();
   };
 

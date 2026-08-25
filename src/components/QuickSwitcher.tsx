@@ -137,6 +137,7 @@ export default function QuickSwitcher({ recentFiles, workspaceTree, pathOnly = f
   const rows = useMemo<Row[]>(() => {
     const out: Row[] = [];
     const seen = new Set<string>();
+    const q = query.trim().toLowerCase();
     if (resolution) {
       out.push({ type: "path", input: query.trim(), resolution });
       seen.add(resolution.path);
@@ -154,7 +155,12 @@ export default function QuickSwitcher({ recentFiles, workspaceTree, pathOnly = f
     addSection("最近", recentMatches);
     addSection("工作区", workspaceMatches);
     // 工作区内容命中：本地 grep，比 Spotlight 更可靠；文件名节已出现过的文件跳过
-    const contentFresh = remote.workspaceContent.filter((h) => !seen.has(h.path));
+    const contentFresh = remote.workspaceContent
+      .filter((h) => !seen.has(h.path))
+      .sort(
+        (a, b) =>
+          scorePath(b.path, q) - scorePath(a.path, q) || a.path.localeCompare(b.path)
+      );
     if (contentFresh.length > 0) {
       out.push({ type: "header", label: "工作区内容" });
       for (const h of contentFresh) {

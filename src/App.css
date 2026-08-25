@@ -347,8 +347,10 @@ body,
 }
 
 .edit-container .cm-lineNumbers .cm-gutterElement {
-  font-size: 12px;
-  padding-right: 12px;
+  font-size: 11px;
+  padding-right: 10px;
+  color: var(--ui-fg-faint);
+  opacity: 0.72;
 }
 
 .edit-container .cm-activeLine {
@@ -1945,4 +1947,53 @@ mark.search-hit.search-hit-current {
 
 .search-row.replace-row {
   padding-left: 32px;
+}
+
+/* ===== 跳转到行 ===== */
+.goto-line-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1850;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 18vh 16px 0;
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.goto-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 320px;
+  max-width: 100%;
+  padding: 11px 12px;
+  background: var(--ui-bg-menu);
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+  color: var(--ui-fg-faint);
+  animation: menuIn 0.12s ease-out;
+}
+
+.goto-line input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ui-fg);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.goto-line input::placeholder {
+  color: var(--ui-fg-faint);
+}
+
+.goto-line-count {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--ui-fg-faint);
+  font-variant-numeric: tabular-nums;
 }

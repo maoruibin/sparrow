@@ -3,9 +3,9 @@ import { EditorView, keymap, lineNumbers, drawSelection, highlightActiveLine } f
 import { EditorState, Compartment } from "@codemirror/state";
 import { search } from "@codemirror/search";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { bracketMatching, indentOnInput, indentUnit, syntaxHighlighting, defaultHighlightStyle } from "@codemirror/language";
 import { oneDark } from "@codemirror/theme-one-dark";
+import { resolveLanguageExtension } from "../lib/editorLanguages";
 
 const lightTheme = EditorView.theme({
   "&": { backgroundColor: "#ffffff", color: "#1c1917" },
@@ -21,8 +21,8 @@ interface Props {
   value: string;
   theme: "light" | "dark";
   onChange: (value: string) => void;
-  /** 语言模式：md 加载 Markdown 语法高亮，text 为纯文本 */
-  language?: "md" | "text";
+  /** 语言模式：md 加载 Markdown，text 为纯文本，其余按扩展名高亮 */
+  language?: string;
   /** 是否显示行号 */
   showLineNumbers?: boolean;
   /** Tab 缩进宽度（空格数） */
@@ -78,7 +78,7 @@ export default function MarkdownEditor({
         highlightActiveLine(),
         keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
         tabSizeComp.current.of([indentUnit.of(" ".repeat(tabSize)), EditorState.tabSize.of(tabSize)]),
-        langComp.current.of(language === "text" ? [] : markdown({ base: markdownLanguage })),
+        langComp.current.of(resolveLanguageExtension(language)),
         wrapComp.current.of(wrap ? EditorView.lineWrapping : []),
         // 页内查找：状态 + 命中高亮（无 keymap/panel，快捷键与 UI 由 App 层自绘）
         search(),
@@ -129,7 +129,7 @@ export default function MarkdownEditor({
 
   useEffect(() => {
     viewRef.current?.dispatch({
-      effects: langComp.current.reconfigure(language === "text" ? [] : markdown({ base: markdownLanguage })),
+      effects: langComp.current.reconfigure(resolveLanguageExtension(language)),
     });
   }, [language]);
 

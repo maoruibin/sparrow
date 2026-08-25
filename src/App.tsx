@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { EditorView } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -16,7 +16,9 @@ import WindowControls from "./components/WindowControls";
 import { ConfirmDialog, PromptDialog } from "./components/Dialog";
 import QuickSwitcher from "./components/QuickSwitcher";
 import SearchPanel from "./components/SearchPanel";
+import GoToLine from "./components/GoToLine";
 import { isMac, isWindows, mod, modShift, basename, dirname } from "./lib/platform";
+import { languageNameForPath } from "./lib/editorLanguages";
 import "./App.css";
 
 type Mode = "read" | "edit";
@@ -67,6 +69,15 @@ function ext(path: string): string {
 /** 按扩展名判定文档类型：md 走渲染，其余按纯文本 */
 function kindFromPath(path: string): DocKind {
   return MD_EXTS.includes(ext(path)) ? "md" : "text";
+}
+
+/** 数行数：跳转到行面板仅在打开时调用，避免长文件常驻扫描。 */
+function countLines(s: string): number {
+  let n = 1;
+  for (let i = 0; i < s.length; i++) {
+    if (s.charCodeAt(i) === 10) n++;
+  }
+  return n;
 }
 
 function suggestFileName(content: string): string {
@@ -159,8 +170,10 @@ export default function App() {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showQuickSwitcher, setShowQuickSwitcher] = useState(false);
-  // Cmd+P 面板的路径模式（菜单「按路径打开」/ Cmd+L 进入）
+  // Cmd+P 面板的路径模式（菜单「按路径打开」进入；Cmd+P 输入路径同样触发）
   const [quickSwitcherPathOnly, setQuickSwitcherPathOnly] = useState(false);
+  // Cmd+L 跳转到行
+  const [showGoToLine, setShowGoToLine] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [dialog, setDialog] = useState<DialogState>(null);
@@ -204,6 +217,7 @@ export default function App() {
   const lineNumbersOn = settings.lineNumbers ?? true;
   const tabSize = settings.tabSize ?? 4;
   const editorWrap = settings.editorWrap ?? true;
+  const editorLanguage = kind === "md" ? "md" : (languageNameForPath(currentPath) ?? "text");
 
   const setTitle = useCallback((name: string | null) => {
     getCurrentWindow().setTitle(name ? `${name} — Sparrow` : "Sparrow");
@@ -840,11 +854,7 @@ export default function App() {
         }
       } else if (key === "l") {
         e.preventDefault();
-        if (showQuickSwitcher && quickSwitcherPathOnly) setShowQuickSwitcher(false);
-        else {
-          setQuickSwitcherPathOnly(true);
-          setShowQuickSwitcher(true);
-        }
+        setShowGoToLine(true);
       } else if (key === "e") {
         e.preventDefault();
         toggleSource();
@@ -995,6 +1005,17 @@ export default function App() {
           { label: "粘贴", onClick: pasteIntoEditor },
           { label: "separator", separator: true, onClick: () => {} },
           { label: "复制所在行地址", onClick: copyLineAddress },
+          {
+            label: "在文件夹中显示",
+            onClick: () => {
+              const p = currentPathRef.current;
+              if (!p) {
+                showToast("文件尚未保存，暂无路径");
+                return;
+              }
+              revealInFinder(p);
+            },
+          },
         ],
       });
       return;
@@ -1032,6 +1053,17 @@ export default function App() {
         { label: "复制", onClick: copySelectionPlain },
         { label: "separator", separator: true, onClick: () => {} },
         { label: "复制所在行地址", onClick: () => void copyReadLineAddress(line, endLine) },
+        {
+          label: "在文件夹中显示",
+          onClick: () => {
+            const p = currentPathRef.current;
+            if (!p) {
+              showToast("文件尚未保存，暂无路径");
+              return;
+            }
+            revealInFinder(p);
+          },
+        },
       ],
     });
   };
@@ -1050,6 +1082,44 @@ export default function App() {
     if (!path) return;
     import("@tauri-apps/plugin-opener").then(({ revealItemInDir }) => revealItemInDir(path));
   };
+
+  // 跳转到行：编辑模式用 CodeMirror 精确定位；Markdown 阅读模式按 data-line 就近定位
+  const jumpToLine = useCallback(
+    (line: number) => {
+      const view = editorViewRef.current;
+      if (view) {
+        const doc = view.state.doc;
+        const target = doc.line(Math.max(1, Math.min(line, doc.lines)));
+        view.dispatch({
+          selection: { anchor: target.from, head: target.to },
+          effects: EditorView.scrollIntoView(target.from, { y: "center" }),
+        });
+        view.focus();
+        return;
+      }
+      if (mode === "read" && kind === "md") {
+        const host = mdRef.current;
+        if (host) {
+          const blocks = Array.from(host.querySelectorAll<HTMLElement>("[data-line]"));
+          let best: HTMLElement | null = null;
+          let bestLine = 0;
+          for (const b of blocks) {
+            const l = Number(b.dataset.line) || 0;
+            if (l <= line && l >= bestLine) {
+              bestLine = l;
+              best = b;
+            }
+          }
+          if (best) {
+            best.scrollIntoView({ block: "center" });
+            return;
+          }
+        }
+      }
+      showToast("跳转到行仅在编辑模式可用");
+    },
+    [mode, kind, showToast]
+  );
 
   const openMoreMenu = (e: React.MouseEvent) => {
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -1071,11 +1141,15 @@ export default function App() {
         { label: "打开文件夹", kbd: modShift() + "O", onClick: () => void openFolder() },
         {
           label: "按路径打开",
-          kbd: mod() + "L",
           onClick: () => {
             setQuickSwitcherPathOnly(true);
             setShowQuickSwitcher(true);
           },
+        },
+        {
+          label: "跳转到行",
+          kbd: mod() + "L",
+          onClick: () => setShowGoToLine(true),
         },
         { label: "separator", separator: true, onClick: () => {} },
         { label: "设置", kbd: mod() + ",", onClick: () => setShowSettings(true) },
@@ -1109,6 +1183,9 @@ export default function App() {
     const words = t.split(/\s+/).filter(Boolean).length;
     return cjk + words;
   }, [content]);
+  const totalLines = showGoToLine
+    ? (editorViewRef.current?.state.doc.lines ?? countLines(content))
+    : 0;
 
   return (
     <div className={`app${dragOver ? " dragging" : ""}`}>
@@ -1221,7 +1298,7 @@ export default function App() {
                   <MarkdownEditor
                     value={content}
                     theme={resolvedTheme}
-                    language="text"
+                    language={editorLanguage}
                     editorRef={editorViewRef}
                     showLineNumbers={lineNumbersOn}
                     tabSize={tabSize}
@@ -1320,6 +1397,14 @@ export default function App() {
             void openAny(path);
           }}
           onClose={() => setShowQuickSwitcher(false)}
+        />
+      )}
+
+      {showGoToLine && (
+        <GoToLine
+          totalLines={totalLines}
+          onJump={(n) => jumpToLine(n)}
+          onClose={() => setShowGoToLine(false)}
         />
       )}
 
