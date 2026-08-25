@@ -381,16 +381,16 @@ body,
 }
 
 .content-width-option.active {
-  background: var(--ui-accent);
+  background: var(--ui-accent-soft);
   border-color: var(--ui-accent);
-  color: #fff;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+  color: var(--ui-accent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
 
 .content-width-option.active:hover {
-  background: var(--ui-accent);
+  background: var(--ui-accent-soft);
   border-color: var(--ui-accent);
-  color: #fff;
+  color: var(--ui-accent);
 }
 
 /* ===== 编辑模式 ===== */
@@ -471,6 +471,7 @@ body,
   --ui-active: rgba(28, 25, 23, 0.08);
   --ui-accent: #b45309;
   --ui-accent-fill: #f59e0b;
+  --ui-accent-soft: rgba(245, 158, 11, 0.14);
   --ui-drag-bg: rgba(245, 158, 11, 0.07);
   --ui-danger: #e5484d;
 }
@@ -487,6 +488,7 @@ body,
   --ui-active: rgba(255, 255, 255, 0.1);
   --ui-accent: #fbbf24;
   --ui-accent-fill: #f59e0b;
+  --ui-accent-soft: rgba(251, 191, 36, 0.14);
   --ui-drag-bg: rgba(251, 191, 36, 0.08);
   --ui-danger: #e5484d;
 }

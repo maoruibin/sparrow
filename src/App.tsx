@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorView } from "@codemirror/view";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { listen } from "@tauri-apps/api/event";
@@ -29,7 +29,7 @@ interface MenuState {
   x: number;
   y: number;
   items?: MenuItem[];
-  header?: ReactNode;
+  header?: "contentWidth";
 }
 
 type DialogState =
@@ -1137,12 +1137,7 @@ export default function App() {
     setMenu({
       x: rect.right,
       y: rect.bottom + 4,
-      header: (
-        <ContentWidthPicker
-          value={contentWidth ?? "normal"}
-          onChange={(v) => setContentWidth(v)}
-        />
-      ),
+      header: "contentWidth",
       items: [
         { label: "新建窗口", kbd: mod() + "N", onClick: () => void api.newWindow() },
         { label: "新建文件", kbd: mod() + "T", onClick: newDoc },
@@ -1399,7 +1394,14 @@ export default function App() {
         <ContextMenu
           x={menu.x}
           y={menu.y}
-          header={menu.header}
+          header={
+            menu.header === "contentWidth" ? (
+              <ContentWidthPicker
+                value={contentWidth ?? "normal"}
+                onChange={(v) => setContentWidth(v)}
+              />
+            ) : undefined
+          }
           items={menu.items ?? []}
           onClose={() => setMenu(null)}
         />
