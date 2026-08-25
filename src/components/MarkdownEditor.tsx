@@ -6,6 +6,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import { bracketMatching, indentOnInput, indentUnit, syntaxHighlighting, defaultHighlightStyle } from "@codemirror/language";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { resolveLanguageExtension } from "../lib/editorLanguages";
+import { findDeclaration, wordAt } from "../lib/gotoSymbol";
 
 const lightTheme = EditorView.theme({
   "&": { backgroundColor: "#ffffff", color: "#1c1917" },
@@ -64,6 +65,8 @@ export default function MarkdownEditor({
   onPasteImageRef.current = onPasteImage;
   const valueRef = useRef(value);
   valueRef.current = value;
+  const languageRef = useRef(language);
+  languageRef.current = language;
 
   useEffect(() => {
     const state = EditorState.create({
@@ -102,6 +105,24 @@ export default function MarkdownEditor({
                 selection: { anchor: from + insert.length },
               });
             });
+            return true;
+          },
+          mousedown: (event, view) => {
+            // 仅左键 + Cmd/Ctrl：点击方法名跳转到同文件声明
+            if (event.button !== 0 || !(event.metaKey || event.ctrlKey)) return false;
+            const lang = languageRef.current;
+            if (!lang || lang === "md" || lang === "text") return false;
+            const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+            if (pos === null) return false;
+            const word = wordAt(view.state.doc.toString(), pos);
+            if (!word) return false;
+            const def = findDeclaration(view.state.doc.toString(), lang, word.word, word.from);
+            if (!def) return false;
+            view.dispatch({
+              selection: { anchor: def.from, head: def.to },
+              effects: EditorView.scrollIntoView(def.from, { y: "center" }),
+            });
+            view.focus();
             return true;
           },
         }),
