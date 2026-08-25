@@ -390,8 +390,7 @@ fn is_likely_binary(path: String) -> bool {
         Ok(_) => false,
         Err(err) => {
             let suffix = &data[err.valid_up_to()..];
-            !(err.valid_up_to() + err.error_len().unwrap_or(0) == data.len()
-                && is_utf8_sequence_prefix(suffix))
+            !is_utf8_sequence_prefix(suffix)
         }
     }
 }
