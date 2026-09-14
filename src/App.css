@@ -283,6 +283,211 @@ body.sidebar-resizing {
   max-width: 720px;
 }
 
+/* CSV/TSV 表格视图（阅读模式渲染，编辑模式仍是源码文本） */
+.csv-view {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  /* 内容宽度与 md/plain 视图同一套规则：normal 900 居中，compact/wide 见下 */
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+.content.wide .csv-view {
+  max-width: none;
+}
+
+.content.compact .csv-view {
+  max-width: 720px;
+}
+
+.csv-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--ui-border);
+  flex: none;
+}
+
+.csv-info {
+  font-size: 12px;
+  color: var(--ui-fg-faint);
+  margin-right: auto;
+}
+
+.csv-copy-btn {
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg);
+  color: var(--ui-fg);
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.csv-copy-btn:hover:not(:disabled) {
+  background: var(--ui-hover);
+}
+
+.csv-copy-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.csv-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 0 48px;
+}
+
+.csv-table {
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.csv-table th,
+.csv-table td {
+  border: 1px solid var(--ui-border);
+  padding: 4px 10px;
+  text-align: left;
+  vertical-align: top;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-width: 420px;
+}
+
+.csv-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--ui-bg-side);
+  font-weight: 600;
+  color: var(--ui-fg);
+}
+
+.csv-table tbody tr {
+  cursor: default;
+}
+
+.csv-table tbody tr:hover {
+  background: var(--ui-hover);
+}
+
+.csv-table tbody tr.selected {
+  background: var(--ui-accent-soft);
+}
+
+.csv-rowno {
+  position: sticky;
+  left: 0;
+  background: var(--ui-bg);
+  color: var(--ui-fg-faint);
+  text-align: right;
+  user-select: none;
+  min-width: 44px;
+}
+
+thead .csv-rowno {
+  background: var(--ui-bg-side);
+}
+
+/* 图片只读展示：点击切换 适应窗口 / 原始大小 */
+.image-view {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+}
+
+.image-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  padding: 24px;
+}
+
+.image-stage img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  cursor: zoom-in;
+  border-radius: 4px;
+}
+
+.image-view.zoomed .image-stage img {
+  max-width: none;
+  max-height: none;
+  cursor: zoom-out;
+}
+
+.image-info {
+  flex: none;
+  padding: 6px 16px;
+  border-top: 1px solid var(--ui-border);
+  font-size: 12px;
+  color: var(--ui-fg-faint);
+  text-align: center;
+}
+
+.image-error {
+  color: var(--ui-fg-faint);
+  font-size: 13px;
+}
+
+/* 二进制文件占位页（压缩包 / PDF / Office 等） */
+.unsupported-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--ui-fg-faint);
+  padding: 48px 24px;
+}
+
+.unsupported-view .uv-name {
+  color: var(--ui-fg);
+  font-size: 14px;
+  font-weight: 600;
+  max-width: 480px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unsupported-view .uv-text {
+  font-size: 12.5px;
+  max-width: 360px;
+  text-align: center;
+  line-height: 1.6;
+}
+
+.unsupported-view .uv-btn {
+  margin-top: 8px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg);
+  color: var(--ui-fg);
+  font-size: 12.5px;
+  padding: 6px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.unsupported-view .uv-btn:hover {
+  background: var(--ui-hover);
+}
+
 /* 拖拽高亮 */
 .app.dragging::after {
   content: "";

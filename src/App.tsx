@@ -11,6 +11,11 @@ import Sidebar from "./components/Sidebar";
 import Icon from "./components/Icon";
 import ContextMenu, { type MenuItem } from "./components/ContextMenu";
 import MarkdownEditor from "./components/MarkdownEditor";
+import CsvTable from "./components/CsvTable";
+import ImageView from "./components/ImageView";
+import UnsupportedView from "./components/UnsupportedView";
+import { isCsvPath, parseCsv, toTsv } from "./lib/csv";
+import { IMAGE_EXTS, isImagePath } from "./lib/fileTypes";
 import SettingsView from "./components/SettingsView";
 import WindowControls from "./components/WindowControls";
 import { ConfirmDialog, PromptDialog } from "./components/Dialog";
@@ -68,9 +73,17 @@ function ext(path: string): string {
   return m ? m[1].toLowerCase() : "";
 }
 
-/** 按扩展名判定文档类型：md 走渲染，其余按纯文本 */
+/** 按扩展名判定文档类型：md 走渲染，image 只读展示，其余按纯文本 */
 function kindFromPath(path: string): DocKind {
+  if (isImagePath(path)) return "image";
   return MD_EXTS.includes(ext(path)) ? "md" : "text";
+}
+
+/** 打开时的默认模式：md 与 csv/tsv 进阅读（表格）视图，image/binary 恒为 read，其余纯文本进编辑 */
+function defaultModeFor(path: string, k: DocKind, setting: Settings["defaultOpenMode"]): "read" | "edit" {
+  if (k === "image" || k === "binary") return "read";
+  if (k === "md" || (k === "text" && isCsvPath(path))) return setting ?? "read";
+  return "edit";
 }
 
 /** 数行数：跳转到行面板仅在打开时调用，避免长文件常驻扫描。 */
@@ -223,6 +236,14 @@ export default function App() {
   const contentWidth = settings.contentWidth ?? "normal";
   const editorLanguage = kind === "md" ? "md" : (languageNameForPath(currentPath) ?? "text");
 
+  /** csv/tsv 在阅读模式下渲染成表格；解析只在表格视图激活时做，避免编辑大文件每键重解析 */
+  const csvToggle = kind === "text" && isCsvPath(currentPath);
+  const csvView = mode === "read" && csvToggle;
+  const csvRows = useMemo(
+    () => (csvView && currentPath ? parseCsv(content, ext(currentPath)) : null),
+    [csvView, currentPath, content]
+  );
+
   const setTitle = useCallback((name: string | null) => {
     getCurrentWindow().setTitle(name ? `${name} — Sparrow` : "Sparrow");
   }, []);
@@ -240,20 +261,42 @@ export default function App() {
       const paths = isMain ? (s.openDocs ?? []).filter(Boolean) : [];
       if (paths.length) {
         try {
-          const files = await api.readTextFiles(paths);
-          if (cancelled) return;
-          const restored: OpenDoc[] = files.map((f) => {
-            const k = kindFromPath(f.path);
-            return {
-              id: f.path,
-              path: f.path,
-              name: basename(f.path),
-              content: f.content,
-              dirty: false,
-              mode: k === "md" ? (s.defaultOpenMode ?? "read") : "edit",
-              kind: k,
-            };
+          // 图片/二进制不读文本：能恢复打开的只有 md/text；其余按扩展名重建占位/图片 Tab
+          const textPaths = paths.filter((p) => {
+            const k = kindFromPath(p);
+            return k === "md" || k === "text";
           });
+          const otherDocs: OpenDoc[] = paths
+            .filter((p) => !textPaths.includes(p))
+            .map((p) => {
+              const k = kindFromPath(p);
+              return {
+                id: p,
+                path: p,
+                name: basename(p),
+                content: "",
+                dirty: false,
+                mode: "read" as const,
+                kind: k === "image" ? ("image" as const) : ("binary" as const),
+              };
+            });
+          const files = textPaths.length ? await api.readTextFiles(textPaths) : [];
+          if (cancelled) return;
+          const restored: OpenDoc[] = [
+            ...files.map((f) => {
+              const k = kindFromPath(f.path);
+              return {
+                id: f.path,
+                path: f.path,
+                name: basename(f.path),
+                content: f.content,
+                dirty: false,
+                mode: defaultModeFor(f.path, k, s.defaultOpenMode),
+                kind: k,
+              };
+            }),
+            ...otherDocs,
+          ];
           setDocs(restored);
           const ap =
             s.activePath && restored.some((d) => d.path === s.activePath)
@@ -339,6 +382,20 @@ export default function App() {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 1800);
   }, []);
+
+  /** CSV 表格复制：序列化为 TSV，Excel / WPS / 飞书表格粘贴时自动按单元格落位 */
+  const copyCsvRows = useCallback(
+    async (rows: string[][], selectedCount: number | null) => {
+      const where = "可粘贴到 Excel / WPS / 飞书表格";
+      try {
+        await navigator.clipboard.writeText(toTsv(rows));
+        showToast(selectedCount ? `已复制选中 ${selectedCount} 行，${where}` : `已复制全部 ${rows.length} 行，${where}`);
+      } catch {
+        showToast("复制失败");
+      }
+    },
+    [showToast]
+  );
 
   const pasteImage = useCallback(
     async (file: File): Promise<string | null> => {
@@ -477,20 +534,18 @@ export default function App() {
         return;
       }
       try {
-        if (await api.isLikelyBinary(path)) {
-          showToast("该文件不是文本，无法打开");
-          return;
-        }
-        const text = await api.readTextFile(path);
         const k = kindFromPath(path);
+        // 图片按扩展名直接展示（本身是二进制，不走文本链路）；其余二进制开占位页
+        const isBinary = k !== "image" && (await api.isLikelyBinary(path));
+        const text = isBinary ? "" : k === "image" ? "" : await api.readTextFile(path);
         const doc: OpenDoc = {
           id: path,
           path,
           name: basename(path),
           content: text,
           dirty: false,
-          mode: k === "md" ? (settingsRef.current.defaultOpenMode ?? "read") : "edit",
-          kind: k,
+          mode: defaultModeFor(path, isBinary ? "binary" : k, settingsRef.current.defaultOpenMode),
+          kind: isBinary ? "binary" : k,
         };
         const nextDocs = [...docsRef.current, doc];
         setDocs(nextDocs);
@@ -580,6 +635,7 @@ export default function App() {
       filters: [
         { name: "Markdown", extensions: [...MD_EXTS] },
         { name: "纯文本", extensions: TEXT_EXTS },
+        { name: "图片", extensions: [...IMAGE_EXTS] },
         { name: "所有文件", extensions: ["*"] },
       ],
     });
@@ -1041,6 +1097,29 @@ export default function App() {
       return;
     }
 
+    // 图片/二进制：只有路径级操作
+    if (kind === "image" || kind === "binary") {
+      setMenu({
+        x: e.clientX,
+        y: e.clientY,
+        items: [
+          { label: "复制文件路径", onClick: () => void copyPath() },
+          {
+            label: "在文件夹中显示",
+            onClick: () => {
+              const p = currentPathRef.current;
+              if (!p) {
+                showToast("文件尚未保存，暂无路径");
+                return;
+              }
+              revealInFinder(p);
+            },
+          },
+        ],
+      });
+      return;
+    }
+
     // 预览模式：有跨块选区时取选区首尾所在行(范围地址)；否则取点击位置的块行
     const lineOfNode = (node: Node | null): number | null => {
       const el =
@@ -1228,15 +1307,15 @@ export default function App() {
         {isMac && <div className="tb-spacer" data-tauri-drag-region />}
         <div className="tb-title">{active?.name ?? "Sparrow"}</div>
         <div className="tb-actions">
-          {active && (
+          {active && kind !== "image" && kind !== "binary" && (
             <button
               className="tb-toggle"
-              title={mode === "read" ? `编辑 (${mod()}E)` : kind === "text" ? `查看 (${mod()}E)` : `预览 (${mod()}E)`}
-              aria-label={mode === "read" ? "编辑" : kind === "text" ? "查看" : "预览"}
+              title={mode === "read" ? `编辑 (${mod()}E)` : csvToggle ? `表格 (${mod()}E)` : kind === "text" ? `查看 (${mod()}E)` : `预览 (${mod()}E)`}
+              aria-label={mode === "read" ? "编辑" : csvToggle ? "表格" : kind === "text" ? "查看" : "预览"}
               onClick={toggleSource}
             >
               <Icon name={mode === "read" ? "pencil" : "eye"} size={14} />
-              <span>{mode === "read" ? "编辑" : kind === "text" ? "查看" : "预览"}</span>
+              <span>{mode === "read" ? "编辑" : csvToggle ? "表格" : kind === "text" ? "查看" : "预览"}</span>
             </button>
           )}
           <button
@@ -1309,13 +1388,21 @@ export default function App() {
 
           <div className="content-main">
             {active ? (
-              kind === "text" ? (
+              kind === "image" ? (
+                <ImageView path={currentPath!} />
+              ) : kind === "binary" ? (
+                <UnsupportedView path={currentPath!} onReveal={(p) => revealInFinder(p)} />
+              ) : kind === "text" ? (
                 mode === "read" ? (
-                  <div className="content-scroll">
-                    <pre ref={plainViewRef} className={`plain-view${settings.plainTextWrap ?? true ? "" : " nowrap"}`}>
-                      {content}
-                    </pre>
-                  </div>
+                  csvView && csvRows ? (
+                    <CsvTable rows={csvRows} onCopy={(tsv, n) => void copyCsvRows(tsv, n)} />
+                  ) : (
+                    <div className="content-scroll">
+                      <pre ref={plainViewRef} className={`plain-view${settings.plainTextWrap ?? true ? "" : " nowrap"}`}>
+                        {content}
+                      </pre>
+                    </div>
+                  )
                 ) : (
                   <MarkdownEditor
                     value={content}
@@ -1377,9 +1464,15 @@ export default function App() {
                 {currentPath ?? ""}
               </span>
               <span className="sb-info">
-                {kind === "text"
-                  ? mode === "read" ? "查看" : "编辑"
-                  : mode === "read" ? "阅读" : "源码"} · {wordCount} 字 · {charCount} 字符
+                {kind === "image"
+                  ? "图片"
+                  : kind === "binary"
+                  ? "不支持预览"
+                  : `${csvToggle
+                      ? mode === "read" ? "表格" : "源码"
+                      : kind === "text"
+                      ? mode === "read" ? "查看" : "编辑"
+                      : mode === "read" ? "阅读" : "源码"} · ${wordCount} 字 · ${charCount} 字符`}
               </span>
             </div>
           )}

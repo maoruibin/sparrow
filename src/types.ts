@@ -20,8 +20,8 @@ export interface ContentHit {
   snippet: string;
 }
 
-/** 文档类型：md 走 Markdown 渲染，text 走纯文本视图 */
-export type DocKind = "md" | "text";
+/** 文档类型：md 走 Markdown 渲染，text 走纯文本/表格视图，image 只读展示，binary 为不支持预览的占位页 */
+export type DocKind = "md" | "text" | "image" | "binary";
 
 /** 工作区里一个已打开的文档（内存管理，不碰磁盘） */
 export interface OpenDoc {

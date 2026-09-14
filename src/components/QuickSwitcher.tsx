@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Icon from "./Icon";
 import { basename } from "../lib/platform";
 import { api } from "../lib/tauri";
+import { isImagePath } from "../lib/fileTypes";
 import type { ContentHit, FileEntry, PathResolution } from "../types";
 
 interface Props {
@@ -14,18 +15,7 @@ interface Props {
   onClose: () => void;
 }
 
-const IMAGE_EXTS = new Set([
-  "png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "tiff", "avif", "heic", "ico",
-]);
-
-function ext(path: string): string {
-  const m = path.match(/\.([^.]+)$/);
-  return m ? m[1].toLowerCase() : "";
-}
-
-function isImageFile(path: string): boolean {
-  return IMAGE_EXTS.has(ext(path));
-}
+const isImageFile = isImagePath;
 
 function looksLikePathInput(q: string): boolean {
   return q.startsWith("/") || q.startsWith("~") || q.startsWith("./");
