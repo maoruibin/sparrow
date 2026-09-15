@@ -966,6 +966,93 @@ fn drain_pending_open_file(state: tauri::State<PendingOpenFile>) -> Option<Strin
     state.0.lock().ok().and_then(|mut g| g.take())
 }
 
+// ===== 文件监听：已打开文件被外部修改时通知前端 =====
+// 每次调用 watch_files 整体替换监听列表（前端在 Tab 集合变化时全量上报）。
+// 监听事件只做通知，不做去重/防抖——前端重读后与现有内容比对，相同则忽略，
+// 因此本应用自己的保存触发的通知是无害的空转。
+
+/// 各窗口上报的监听表：窗口 label → (canonical 路径 → 前端打开时传入的原始路径)。
+/// emit 时还原原始路径，便于前端按 path 匹配文档。watcher 全量并集重建。
+struct WatchState {
+    per_window: std::sync::Mutex<std::collections::HashMap<String, std::collections::HashMap<PathBuf, String>>>,
+    watcher: std::sync::Mutex<Option<Box<dyn notify::Watcher + Send>>>,
+}
+
+impl Default for WatchState {
+    fn default() -> Self {
+        Self {
+            per_window: std::sync::Mutex::new(std::collections::HashMap::new()),
+            watcher: std::sync::Mutex::new(None),
+        }
+    }
+}
+
+#[tauri::command]
+fn watch_files(
+    app: tauri::AppHandle,
+    window: tauri::Window,
+    paths: Vec<String>,
+) -> Result<(), String> {
+    use notify::Watcher;
+    use std::sync::mpsc;
+    use tauri::Manager;
+
+    let label = window.label().to_string();
+
+    {
+        let state = app.state::<WatchState>();
+        let mut per = state.per_window.lock().map_err(|_| "watch map 已损坏")?;
+        let entry = per.entry(label).or_default();
+        entry.clear();
+        for p in &paths {
+            let pb = PathBuf::from(p);
+            // canonicalize 统一 macOS 的 /var ↔ /private/var 等软链差异；文件已被删时退回原路径
+            let key = fs::canonicalize(&pb).unwrap_or(pb);
+            entry.insert(key, p.clone());
+        }
+    }
+
+    let (tx, rx) = mpsc::channel();
+    let mut watcher = notify::recommended_watcher(tx).map_err(|e| e.to_string())?;
+    {
+        let state = app.state::<WatchState>();
+        let per = state.per_window.lock().map_err(|_| "watch map 已损坏")?;
+        for entry in per.values() {
+            for key in entry.keys() {
+                // 直接监听单个文件路径；文件被删后该监听失效，下次 watch_files 全量重建
+                if let Err(e) = watcher.watch(key.as_path(), notify::RecursiveMode::NonRecursive) {
+                    // 打开瞬间文件可能尚不可监听（如刚新建），不致命
+                    eprintln!("watch 失败 {key:?}: {e}");
+                }
+            }
+        }
+    }
+
+    // 换上新 watcher（旧的随之 drop、自动反注册）；接收线程随 channel 关闭退出
+    let old = {
+        let state = app.state::<WatchState>();
+        let mut guard = state.watcher.lock().map_err(|_| "watcher 已损坏")?;
+        guard.replace(Box::new(watcher))
+    };
+    drop(old);
+
+    std::thread::spawn(move || {
+        while let Ok(res) = rx.recv() {
+            let Ok(event) = res else { continue };
+            let state = app.state::<WatchState>();
+            let Ok(per) = state.per_window.lock() else { return };
+            for path in event.paths {
+                for entry in per.values() {
+                    if let Some(orig) = entry.get(&path) {
+                        let _ = tauri::Emitter::emit(&app, "file-changed", orig.clone());
+                    }
+                }
+            }
+        }
+    });
+    Ok(())
+}
+
 // ===== Cmd+P 万能打开：路径解析 + 文件搜索 =====
 
 /// resolve_path 的返回：展开 ~ 后的绝对路径 + 存在性与类型（前端按此分发打开方式）。
@@ -1209,6 +1296,7 @@ pub fn run() {    let mut builder = tauri::Builder::default()
 
     builder
         .manage(PendingOpenFile::default())
+        .manage(WatchState::default())
         .invoke_handler(tauri::generate_handler![
             get_settings,
             save_settings,
@@ -1238,6 +1326,7 @@ pub fn run() {    let mut builder = tauri::Builder::default()
             install_new_file_services,
             uninstall_new_file_services,
             drain_pending_open_file,
+            watch_files,
             get_log_info,
             open_log_dir,
             read_recent_log,

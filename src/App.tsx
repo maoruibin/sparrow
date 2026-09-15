@@ -759,6 +759,15 @@ export default function App() {
     updateActive({ mode: mode === "read" ? "edit" : "read" });
   }, [updateActive, mode]);
 
+  // 阅读态双击进入编辑（对齐 Obsidian/Typora）；预览里的链接/复选框等交互元素不误触
+  const onReadDoubleClick = useCallback(
+    (e: React.MouseEvent) => {
+      if ((e.target as HTMLElement).closest("a, button, input, select, textarea, summary, video, audio")) return;
+      toggleSource();
+    },
+    [toggleSource]
+  );
+
   const toggleSidebar = useCallback(() => {
     setSidebarVisible((prev) => {
       const next = !prev;
@@ -893,6 +902,48 @@ export default function App() {
       un2?.();
     };
   }, [openPath, showToast]);
+
+  // Tab 集合变化 → 全量上报监听列表（只监听可编辑的 md/text；后端变化时 emit file-changed）
+  useEffect(() => {
+    const paths = docs
+      .filter((d) => d.path && (d.kind === "md" || d.kind === "text"))
+      .map((d) => d.path as string);
+    api.watchFiles(paths).catch(() => {});
+  }, [docs]);
+
+  // 外部修改到达：无未保存修改则静默重读；有冲突则让用户选（绝不静默覆盖本地编辑）。
+  // 本应用自己的保存也会触发通知，重读后内容一致即忽略，等于空转。
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    (async () => {
+      unlisten = await listen<string>("file-changed", async (e) => {
+        const path = e.payload;
+        const doc = docsRef.current.find((d) => d.path === path);
+        if (!doc) return;
+        let disk: string;
+        try {
+          disk = await api.readTextFile(path);
+        } catch {
+          showToast(`「${doc.name}」已被外部删除或无法读取`);
+          return;
+        }
+        if (disk === doc.content) return;
+        if (doc.dirty) {
+          const reload = await askConfirm(
+            `「${doc.name}」已在磁盘上被其他程序修改，且本窗口有未保存的修改。\n重新加载将丢弃本地修改；保留修改则保存时会覆盖磁盘内容。`,
+            { danger: true, confirmText: "重新加载" }
+          );
+          if (!reload) return;
+        }
+        setDocs((ds) =>
+          ds.map((d) => (d.id === doc.id ? { ...d, content: disk, dirty: false } : d))
+        );
+      });
+    })();
+    return () => {
+      unlisten?.();
+    };
+  }, [askConfirm, showToast]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1397,7 +1448,7 @@ export default function App() {
                   csvView && csvRows ? (
                     <CsvTable rows={csvRows} onCopy={(tsv, n) => void copyCsvRows(tsv, n)} />
                   ) : (
-                    <div className="content-scroll">
+                    <div className="content-scroll" onDoubleClick={onReadDoubleClick}>
                       <pre ref={plainViewRef} className={`plain-view${settings.plainTextWrap ?? true ? "" : " nowrap"}`}>
                         {content}
                       </pre>
@@ -1416,7 +1467,7 @@ export default function App() {
                   />
                 )
               ) : mode === "read" ? (
-                <div className="content-scroll" ref={contentScrollRef}>
+                <div className="content-scroll" ref={contentScrollRef} onDoubleClick={onReadDoubleClick}>
                   <div
                     className={`md-container markdown-body${resolvedTheme === "dark" ? " dark" : ""}`}
                     ref={mdRef}

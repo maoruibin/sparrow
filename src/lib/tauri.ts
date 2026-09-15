@@ -56,6 +56,8 @@ export const api = {
   uninstallNewFileServices: () => invoke<void>("uninstall_new_file_services"),
   // macOS「打开方式」冷启动缓冲：取出（并清空）启动期间暂存的待打开文件路径
   drainPendingOpenFile: () => invoke<string | null>("drain_pending_open_file"),
+  // 外部修改监听：全量替换已打开文件列表，变化时后端 emit "file-changed"
+  watchFiles: (paths: string[]) => invoke<void>("watch_files", { paths }),
   // ===== 行为日志 =====
   getLogInfo: () =>
     invoke<{ dir: string | null; today_file: string; keep_days: number; max_entries: number }>(
