@@ -595,26 +595,28 @@ export default function App() {
     }
   }, [root]);
 
-  const closeDoc = useCallback(
-    async (id: string) => {
-      const doc = docsRef.current.find((d) => d.id === id);
-      if (!doc) return;
-      const hasContent = doc.content.trim().length > 0;
-      if (
-        doc.dirty &&
-        hasContent &&
-        !(await askConfirm(`「${doc.name}」有未保存的修改，关闭将丢失。是否继续？`, {
-          danger: true,
-          confirmText: "关闭",
-        }))
-      )
-        return;
-      const idx = docsRef.current.findIndex((d) => d.id === id);
-      const nextDocs = docsRef.current.filter((d) => d.id !== id);
+  // 批量关闭：统一走这里而不是循环 closeDoc——docsRef 在渲染时才同步，
+  // 同一轮事件里连关多个会读到旧列表。dirty 只弹一次确认；anchorId 是用户
+  // 操作的那个 tab（可幸存），关闭波及当前激活 tab 时优先落在它上。
+  const closeDocs = useCallback(
+    async (ids: string[], anchorId: string) => {
+      if (ids.length === 0) return;
+      const targets = docsRef.current.filter((d) => ids.includes(d.id));
+      const dirty = targets.filter((d) => d.dirty && d.content.trim().length > 0);
+      if (dirty.length > 0) {
+        const msg =
+          dirty.length === 1
+            ? `「${dirty[0].name}」有未保存的修改，关闭将丢失。是否继续？`
+            : `${dirty.length} 个标签页有未保存的修改（${dirty.map((d) => d.name).join("、")}），关闭将丢失。是否继续？`;
+        if (!(await askConfirm(msg, { danger: true, confirmText: "关闭" }))) return;
+      }
+      const anchorIdx = docsRef.current.findIndex((d) => d.id === anchorId);
+      const nextDocs = docsRef.current.filter((d) => !ids.includes(d.id));
       setDocs(nextDocs);
       let nextActive = activeIdRef.current;
-      if (activeIdRef.current === id) {
-        const neighbor = nextDocs[Math.min(idx, nextDocs.length - 1)];
+      if (nextActive && ids.includes(nextActive)) {
+        const anchor = nextDocs.find((d) => d.id === anchorId);
+        const neighbor = anchor ?? nextDocs[Math.min(anchorIdx, nextDocs.length - 1)];
         nextActive = neighbor?.id ?? null;
         setActiveId(nextActive);
         setTitle(neighbor?.name ?? null);
@@ -627,6 +629,8 @@ export default function App() {
     },
     [askConfirm, persistDocs, setTitle]
   );
+
+  const closeDoc = useCallback((id: string) => closeDocs([id], id), [closeDocs]);
 
   const pickFile = useCallback(async () => {
     const picked = await openDialog({
@@ -758,15 +762,6 @@ export default function App() {
   const toggleSource = useCallback(() => {
     updateActive({ mode: mode === "read" ? "edit" : "read" });
   }, [updateActive, mode]);
-
-  // 阅读态双击进入编辑（对齐 Obsidian/Typora）；预览里的链接/复选框等交互元素不误触
-  const onReadDoubleClick = useCallback(
-    (e: React.MouseEvent) => {
-      if ((e.target as HTMLElement).closest("a, button, input, select, textarea, summary, video, audio")) return;
-      toggleSource();
-    },
-    [toggleSource]
-  );
 
   const toggleSidebar = useCallback(() => {
     setSidebarVisible((prev) => {
@@ -1410,6 +1405,27 @@ export default function App() {
                     className={`tab${d.id === activeId ? " active" : ""}`}
                     title={d.path ?? ""}
                     onClick={() => switchDoc(d.id)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      // 不让冒泡到 .content 的内容区菜单
+                      e.stopPropagation();
+                      const idx = docs.findIndex((x) => x.id === d.id);
+                      setMenu({
+                        x: e.clientX,
+                        y: e.clientY,
+                        items: [
+                          { label: "关闭标签页", onClick: () => void closeDocs([d.id], d.id) },
+                          { label: "关闭其他标签页", onClick: () => void closeDocs(docs.filter((x) => x.id !== d.id).map((x) => x.id), d.id) },
+                          { label: "关闭右侧标签页", onClick: () => void closeDocs(docs.slice(idx + 1).map((x) => x.id), d.id) },
+                          ...(d.path
+                            ? ([
+                                { label: "separator", separator: true, onClick: () => {} },
+                                { label: "在文件夹中显示", onClick: () => revealInFinder(d.path) },
+                              ] as MenuItem[])
+                            : []),
+                        ],
+                      });
+                    }}
                   >
                     <span className="tab-name">{d.name}</span>
                     {d.dirty && <span className="tab-dot" />}
@@ -1448,7 +1464,7 @@ export default function App() {
                   csvView && csvRows ? (
                     <CsvTable rows={csvRows} onCopy={(tsv, n) => void copyCsvRows(tsv, n)} />
                   ) : (
-                    <div className="content-scroll" onDoubleClick={onReadDoubleClick}>
+                    <div className="content-scroll">
                       <pre ref={plainViewRef} className={`plain-view${settings.plainTextWrap ?? true ? "" : " nowrap"}`}>
                         {content}
                       </pre>
@@ -1467,7 +1483,7 @@ export default function App() {
                   />
                 )
               ) : mode === "read" ? (
-                <div className="content-scroll" ref={contentScrollRef} onDoubleClick={onReadDoubleClick}>
+                <div className="content-scroll" ref={contentScrollRef}>
                   <div
                     className={`md-container markdown-body${resolvedTheme === "dark" ? " dark" : ""}`}
                     ref={mdRef}
