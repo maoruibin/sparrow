@@ -1,13 +1,7 @@
 # AGENTS.md（麻雀 Sparrow · 桌面版）
 
 > macOS + Windows 桌面 Markdown 阅读器 & 编辑器：本地优先、秒开、免费开源、不到 10MB、不需要账号。是 Android 版「麻雀 MD」（`../dong-md-main/`）的桌面兄弟，GitHub 开源仓库名 maoruibin/sparrow。
-> **最后核实：2026-08-30（对照 tauri.conf.json 1.0.7 与最近 commit 8eb4f5f）**
-
-上级规范必读，本文只写麻雀 Sparrow 特化，不重复其内容：
-
-- [`../AGENTS.md`](../AGENTS.md) —— 生态总纲：日志 / 提交纪律 / intent 规范 / 设计规范 / 发版
-- [`../docs/ai-logging-verification.md`](../docs/ai-logging-verification.md) —— AI 日志与验证规范
-- [`design.md`](./design.md) —— 本项目 UI 设计规范（token 以 `src/App.css`、`src/styles/markdown.css` 的 CSS 变量为准，改 UI 前必读）
+> 上级规范必读，本文只写麻雀 Sparrow 特化，不重复其内容：[`../AGENTS.md`](../AGENTS.md)（生态总纲：日志 / 提交纪律 / intent 规范 / 设计规范 / 发版）+ [`../docs/ai-logging-verification.md`](../docs/ai-logging-verification.md) + [`design.md`](./design.md)（本项目 UI 设计规范，token 以 `src/App.css`、`src/styles/markdown.css` 的 CSS 变量为准，改 UI 前必读）。
 
 ## 0. 项目快照
 
@@ -21,39 +15,17 @@
 | 数据 | 本地优先：设置 / 日志 / 图床注册表在 `~/.sparrow/`（从旧 `~/.mdlite` 自动迁移），笔记文件本体留在原目录不动 |
 | 上下文工具 | graft 代码知识图谱（`graft/`，本地可再生、不入库）——查代码先 `graft ask`，见文末托管块 |
 
-## 1. 目录地图（核心模块 ★）
+## 1. 模块地图（★ 一句话索引；完整细图见 [`devdocs/code-map.md`](./devdocs/code-map.md)）
 
-```
-src/                            前端（React）
-├── App.tsx                     ★ 主窗口全部逻辑（约 1500 行：Tab/文档状态/菜单/对话框/搜索/自动保存）
-├── main.tsx                    入口（多窗口：非 main 窗口走独立渲染分支）
-├── components/
-│   ├── MarkdownEditor.tsx      ★ CodeMirror 6 编辑器封装
-│   ├── Sidebar.tsx             目录树 / 最近文件
-│   ├── QuickSwitcher.tsx       Cmd+P 万能打开
-│   ├── SearchPanel.tsx         工作区内容搜索（grep 式）
-│   ├── SettingsView.tsx        设置页（图床 / 日志入口）
-│   └── WindowControls / ContextMenu / GoToLine / ContentWidthPicker / Dialog / Segmented / Toggle / Icon
-├── lib/
-│   ├── tauri.ts                ★ invoke 封装：看这个文件就知道后端有哪些命令
-│   ├── markdown.ts             markdown-it 渲染管线（脚注 / mermaid / highlight）
-│   └── platform.ts / editorLanguages.ts / gotoSymbol.ts
-└── styles/markdown.css         预览排版 token（配合 design.md）
+- `src/App.tsx` ★ 主窗口全部逻辑（约 1500 行：Tab/文档状态/菜单/对话框/搜索/自动保存）
+- `src/components/MarkdownEditor.tsx` ★ CodeMirror 6 编辑器封装
+- `src/lib/tauri.ts` ★ invoke 封装：看这个文件就知道后端有哪些命令
+- `src-tauri/tauri.conf.json` ★ 应用配置（窗口 1100x760 / 文件关联 md+txt / asset 协议）
+- `src-tauri/src/lib.rs` ★ 全部约 38 个 tauri command（按 `// =====` 分节：文件 IO / 图床 S3 上传+images.json 注册表 / 行为日志 / 外部唤起与单实例转发 / macOS「打开方式」冷启动缓冲 / Cmd+P 路径解析+Spotlight / 工作区内容搜索）
+- `src-tauri/src/logger.rs` 行为日志（~/.sparrow/logs/YYYY-MM-DD.jsonl，单文件 500 条裁 150，留 7 天，绝不 panic）
+- `docs/` 官网静态页（maoruibin.github.io/sparrow/，含二维码引流 Android 版）；`graft/` 代码知识图谱（gitignore，本地再生）
 
-src-tauri/                      Rust 后端
-├── tauri.conf.json             ★ 应用配置（窗口 1100x760 / 文件关联 md+txt / asset 协议）
-├── tauri.windows.conf.json     Windows 覆盖（无装饰自定义标题栏 + NSIS currentUser 安装）
-└── src/
-    ├── lib.rs                  ★ 全部约 38 个 tauri command（按 `// =====` 分节：文件 IO /
-    │                               图床 S3 上传+images.json 注册表 / 行为日志 / 外部唤起与单实例
-    │                               转发 / macOS「打开方式」冷启动缓冲 / Cmd+P 路径解析+Spotlight /
-    │                               工作区内容搜索）
-    ├── logger.rs               行为日志（~/.sparrow/logs/YYYY-MM-DD.jsonl，单文件 500 条裁 150，留 7 天，绝不 panic）
-    └── main.rs                 进程入口
-
-docs/                           官网静态页（maoruibin.github.io/sparrow/，含二维码引流 Android 版）
-graft/                          代码知识图谱（gitignore，本地 `graft build` 再生）
-```
+**维护规则**：新增/删除文件时同步补/删 code-map 一行。
 
 ## 2. 开发约定（项目特有）
 
@@ -121,3 +93,5 @@ re-read whole files.
 After big code changes, refresh the graph with `graft build` (deterministic,
 no API key, $0).
 <!-- graft:end -->
+
+> **维护本文**：发版或核心变更后核对 §0 快照；新增/删除文件 → 同步补/删 code-map 一行。
