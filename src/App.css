@@ -1227,7 +1227,8 @@ thead .csv-rowno {
   position: relative;
 }
 
-/* 长文快速跳转：顶部/底部胶囊，滚动超过一屏才出现；中间槽即阅读进度 */
+/* 长文快速跳转：顶部/底部胶囊，滚动超过一屏才出现；中间槽即阅读进度（可点击定位）
+   视觉尺寸克制，点击热区由各子元素的 ::before 向外扩展——看起来小、点起来大 */
 .scroll-nav {
   position: absolute;
   right: 18px;
@@ -1246,6 +1247,7 @@ thead .csv-rowno {
 }
 
 .scroll-nav-btn {
+  position: relative;
   width: 26px;
   height: 24px;
   display: flex;
@@ -1258,6 +1260,17 @@ thead .csv-rowno {
   color: var(--ui-fg-weak);
   cursor: pointer;
   transition: color 0.12s ease, background-color 0.12s ease;
+}
+
+/* 上下箭头的点击热区：视觉 26x24，实际热区 44px 宽（左右各外扩 9px，不侵入视觉） */
+.scroll-nav-btn::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44px;
+  height: 34px;
+  transform: translate(-50%, -50%);
 }
 
 .scroll-nav-btn:hover:not(:disabled) {
@@ -1276,16 +1289,38 @@ thead .csv-rowno {
   cursor: default;
 }
 
-/* 进度槽：一条竖线，thumb 的位置即阅读进度 */
+/* 进度槽：视觉只有 2px 竖线，热区 22px 宽 × 撑满全高（点击按比例定位） */
 .scroll-nav-track {
   position: relative;
+  flex: none;
   width: 2px;
   height: 22px;
+  margin: 0;
+  padding: 0;
+  border: none;
   border-radius: 999px;
   background: var(--ui-border);
-  overflow: hidden;
+  cursor: pointer;
+  appearance: none;
+  overflow: visible;
 }
 
+.scroll-nav-track::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -3px;
+  bottom: -3px;
+  width: 22px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+}
+
+.scroll-nav-track:hover {
+  background: var(--ui-fg-faint);
+}
+
+/* 进度 thumb：位置即阅读进度 */
 .scroll-nav-thumb {
   position: absolute;
   left: 0;
@@ -1294,6 +1329,7 @@ thead .csv-rowno {
   border-radius: 999px;
   background: var(--ui-accent);
   transition: top 0.12s linear;
+  pointer-events: none;
 }
 
 @keyframes scrollNavIn {

@@ -14,12 +14,14 @@ const SHOW_AFTER_PX = 400;
 const EDGE_PX = 24;
 
 /**
- * 长文「顶部 / 底部」快速跳转胶囊：滚动超过一屏才淡入，中间的槽即阅读进度。
+ * 长文快速跳转胶囊：↑ 到顶 / 进度槽（可点击跳转）/ ↓ 到底。
  *
  * 设计取舍（design.md 原则 2「如非必要勿增实体」）：
  * - 不做常驻控件，只在真的滚远了才出现——出现即说明需要
  * - 上下两个方向按钮共享一个胶囊外框，中间的进度槽顺带回答「我读到哪了」，
- *   不为进度单独占一块地方
+ *   并可直接点击跳到该进度位置（等价于拖滚动条，但不需要精准瞄准细窄滚动条）
+ * - 视觉尺寸克制，点击热区由 CSS 伪元素向外扩展（见 .scroll-nav-btn::before /
+ *   .scroll-nav-track::before），点起来比看着大得多
  * - 已到顶/到底时对应按钮置灰，避免无效点击
  */
 export default function ScrollToTop({ getScroller, resetKey }: Props) {
@@ -106,6 +108,19 @@ export default function ScrollToTop({ getScroller, resetKey }: Props) {
     });
   };
 
+  /** 点击进度槽：按点击的纵向比例直接定位（等价于点滚动条，但热区宽得多） */
+  const jumpToRatio = (e: React.MouseEvent<HTMLElement>) => {
+    const el = getScroller();
+    if (!el) return;
+    const max = el.scrollHeight - el.clientHeight;
+    if (max <= 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    // 键盘触发（detail === 0）没有坐标，退化为跳到中点
+    const ratio =
+      e.detail === 0 ? 0.5 : Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
+    el.scrollTo({ top: ratio * max, behavior: "auto" });
+  };
+
   if (!visible) return null;
 
   return (
@@ -120,10 +135,16 @@ export default function ScrollToTop({ getScroller, resetKey }: Props) {
       >
         <Icon name="arrowUp" size={13} />
       </button>
-      {/* 进度槽：高度即文档长度占比，已读部分填强调色 */}
-      <div className="scroll-nav-track" aria-hidden="true">
-        <div className="scroll-nav-thumb" style={{ top: `${progress * 100}%` }} />
-      </div>
+      {/* 进度槽：视觉 2px，热区由 CSS 扩到 ~22px；点击按比例跳转 */}
+      <button
+        type="button"
+        className="scroll-nav-track"
+        title={`跳到 ${Math.round(progress * 100)}%（点击可定位）`}
+        aria-label="按进度跳转"
+        onClick={jumpToRatio}
+      >
+        <span className="scroll-nav-thumb" style={{ top: `${progress * 100}%` }} />
+      </button>
       <button
         type="button"
         className="scroll-nav-btn"
