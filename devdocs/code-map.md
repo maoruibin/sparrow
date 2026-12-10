@@ -23,13 +23,16 @@ src/                            前端（React）
 └── styles/markdown.css         预览排版 token（配合 design.md）
 
 src-tauri/                      Rust 后端
-├── tauri.conf.json             ★ 应用配置（窗口 1100x760 / 文件关联 md+txt / asset 协议）
+├── tauri.conf.json             ★ 应用配置（窗口 1100x760 / 文件关联 md+txt+json / asset 协议）
 ├── tauri.windows.conf.json     Windows 覆盖（无装饰自定义标题栏 + NSIS currentUser 安装）
 └── src/
-    ├── lib.rs                  ★ 全部约 38 个 tauri command（按 `// =====` 分节：文件 IO /
+    ├── lib.rs                  ★ 全部约 42 个 tauri command（按 `// =====` 分节：文件 IO /
+    │                               JSON 工具（格式化/嗅探/带路径搜索）/
     │                               图床 S3 上传+images.json 注册表 / 行为日志 / 外部唤起与单实例
     │                               转发 / macOS「打开方式」冷启动缓冲 / Cmd+P 路径解析+Spotlight /
     │                               工作区内容搜索）
+    ├── jsonfmt.rs              流式 JSON 格式化 + 校验（零依赖单遍扫描，字面量逐字节保真，O(深度) 内存）
+    ├── jsonsearch.rs           JSON 带路径搜索（regex 单遍扫描 + key/index 栈，命中算出 items[3].data 路径并按字段聚合）
     ├── logger.rs               行为日志（~/.sparrow/logs/YYYY-MM-DD.jsonl，单文件 500 条裁 150，留 7 天，绝不 panic）
     └── main.rs                 进程入口
 

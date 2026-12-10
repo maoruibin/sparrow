@@ -23,6 +23,9 @@ export interface ContentHit {
 /** 文档类型：md 走 Markdown 渲染，text 走纯文本/表格视图，image 只读展示，binary 为不支持预览的占位页 */
 export type DocKind = "md" | "text" | "image" | "binary";
 
+/** 文档视图模式：read 阅读/预览、split 分栏（仅 Markdown）、edit 源码编辑 */
+export type DocMode = "read" | "split" | "edit";
+
 /** 工作区里一个已打开的文档（内存管理，不碰磁盘） */
 export interface OpenDoc {
   /** 文档唯一 id，等于 path */
@@ -32,8 +35,12 @@ export interface OpenDoc {
   name: string;
   content: string;
   dirty: boolean;
-  mode: "read" | "edit";
+  mode: DocMode;
   kind: DocKind;
+  /** JSON 文档：扩展名为 json 系直接判定；其他扩展名由内容嗅探确认。undefined = 尚未判定 */
+  isJson?: boolean;
+  /** 压缩单行大文档（单行 >100KB）：强制不换行渲染，避免超长行的病态换行测量 */
+  hugeSingleLine?: boolean;
 }
 
 /** 批量读文件的返回项 */
@@ -54,7 +61,9 @@ export interface Settings {
   /** 上次打开的文件夹路径（重启时恢复左侧文件树） */
   workspaceDir?: string;
   /** 打开文件时的默认模式（仅影响 Markdown；纯文本始终默认编辑） */
-  defaultOpenMode?: "read" | "edit";
+  defaultOpenMode?: DocMode;
+  /** 分栏模式左侧编辑区占比（0.25 ~ 0.75，默认 0.5） */
+  splitRatio?: number;
   /** 纯文本视图换行 */
   plainTextWrap?: boolean;
   /** 编辑器是否显示行号 */
@@ -97,4 +106,44 @@ export interface ImageRecord {
   uploadedAt: number;
   sourcePath: string | null;
   size: number;
+}
+
+// ===== JSON 工具（format_json / check_json_path / search_json）=====
+
+/** JSON 校验/格式化错误：行列 1 基 */
+export interface JsonError {
+  line: number;
+  col: number;
+  message: string;
+}
+
+/** check_json_path 返回：skipped=true 表示文件超大未做完整校验，仅按首段粗判 */
+export interface JsonCheck {
+  valid: boolean;
+  error: JsonError | null;
+  skipped: boolean;
+}
+
+/** JSON 搜索命中：pos 为 UTF-16 偏移（可直接用于 CodeMirror 定位），before/matched/after 为同行预览 */
+export interface JsonSearchHit {
+  pos: number;
+  line: number;
+  col: number;
+  path: string;
+  before: string;
+  matched: string;
+  after: string;
+}
+
+/** 命中按字段聚合：数组下标塌缩为 []，如 items[].data.text ×540 */
+export interface JsonSearchGroup {
+  path: string;
+  count: number;
+  firstPos: number;
+}
+
+export interface JsonSearchResult {
+  total: number;
+  hits: JsonSearchHit[];
+  groups: JsonSearchGroup[];
 }

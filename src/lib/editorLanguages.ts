@@ -1,7 +1,10 @@
 import type { Extension } from "@codemirror/state";
 import { StreamLanguage } from "@codemirror/language";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { javascript, json, typescript } from "@codemirror/legacy-modes/mode/javascript";
+// JSON 用 Lezer 正式语法（Object/Array 自带 foldNodeProp，支撑折叠 gutter），
+// 其余语言继续走轻量 stream 模式
+import { json as jsonLanguage } from "@codemirror/lang-json";
+import { javascript, typescript } from "@codemirror/legacy-modes/mode/javascript";
 import { c, cpp, java, csharp, kotlin, scala, dart, objectiveC } from "@codemirror/legacy-modes/mode/clike";
 import { python } from "@codemirror/legacy-modes/mode/python";
 import { go } from "@codemirror/legacy-modes/mode/go";
@@ -97,11 +100,11 @@ const EXT_LANG: Record<string, string> = {
   patch: "diff",
 };
 
-/** 语言名 → CodeMirror 扩展。markdown 用 Lezer，其余走轻量 stream 模式。 */
+/** 语言名 → CodeMirror 扩展。markdown/json 用 Lezer，其余走轻量 stream 模式。 */
 const LANG_EXT: Record<string, Extension> = {
   javascript: StreamLanguage.define(javascript),
   typescript: StreamLanguage.define(typescript),
-  json: StreamLanguage.define(json),
+  json: jsonLanguage(),
   yaml: StreamLanguage.define(yaml),
   toml: StreamLanguage.define(toml),
   properties: StreamLanguage.define(properties),

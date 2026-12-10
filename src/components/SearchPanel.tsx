@@ -8,6 +8,7 @@ import {
   replaceNext,
   replaceAll,
 } from "@codemirror/search";
+import type { JsonSearchResult } from "../types";
 import Icon from "./Icon";
 
 interface Props {
@@ -18,6 +19,12 @@ interface Props {
   isRead: boolean;
   /** 当前文档内容（内容变化时刷新计数与高亮） */
   content: string;
+  /** JSON 文档：编辑模式追加带路径的结果列表，计数走 Rust 结果（免全文档扫描） */
+  isJsonDoc?: boolean;
+  /** 压缩单行大文档：阅读模式跳过 DOM 高亮（对 5MB 文本节点做正则会冻结 UI） */
+  hugeSingleLine?: boolean;
+  /** JSON 带路径查找（由 App 决定走读盘版还是内容版） */
+  jsonSearch: (query: string, caseSensitive: boolean, isRegex: boolean) => Promise<JsonSearchResult>;
   initialQuery: string;
   initialFocus: "find" | "replace";
   onToast: (msg: string) => void;
@@ -31,6 +38,9 @@ export default function SearchPanel({
   previewRef,
   isRead,
   content,
+  isJsonDoc = false,
+  hugeSingleLine = false,
+  jsonSearch,
   initialQuery,
   initialFocus,
   onToast,
@@ -44,10 +54,13 @@ export default function SearchPanel({
   const [showReplace, setShowReplace] = useState(initialFocus === "replace");
   const [badPattern, setBadPattern] = useState(false);
   const [count, setCount] = useState({ total: 0, current: 0 });
+  const [jsonResult, setJsonResult] = useState<JsonSearchResult | null>(null);
+  const [readHint, setReadHint] = useState<string | null>(null);
   const findInputRef = useRef<HTMLInputElement>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
   const marksRef = useRef<HTMLElement[]>([]);
   const curIdxRef = useRef(0);
+  const jsonSeqRef = useRef(0);
   // 上次触发自动跳转的关键词签名:关键词变化才跳到第一个命中,
   // 内容变化(编辑中)只刷新计数与高亮,不抢光标
   const lastJumpKeyRef = useRef("");
@@ -56,6 +69,33 @@ export default function SearchPanel({
     query
       ? new SearchQuery({ search: query, caseSensitive, regexp, wholeWord, replace: replaceText })
       : new SearchQuery({ search: "" });
+
+  /** JSON 带路径查找（Rust 流式扫描）。带序号防竞态：慢响应不覆盖新结果 */
+  const runJsonSearch = async () => {
+    const seq = ++jsonSeqRef.current;
+    try {
+      const res = await jsonSearch(query, caseSensitive, regexp);
+      if (seq !== jsonSeqRef.current) return;
+      setJsonResult(res);
+      setBadPattern(false);
+    } catch {
+      if (seq !== jsonSeqRef.current) return;
+      // 多半是正则非法；非正则模式失败极少见，一并按坏式样处理
+      setBadPattern(true);
+      setJsonResult(null);
+    }
+  };
+
+  /** 编辑模式跳转到指定位置（折叠区会被 CM 自动展开） */
+  const jumpToPos = (pos: number, len: number) => {
+    const v = viewRef.current;
+    if (!v) return;
+    v.dispatch({
+      selection: { anchor: pos, head: pos + Math.max(0, len) },
+      effects: EditorView.scrollIntoView(pos, { y: "center" }),
+    });
+    v.focus();
+  };
 
   /** 编辑模式：把当前命中滚动到视口中央，避免被顶部搜索面板遮挡或落在可视区外 */
   const centerCurrentEdit = (v: EditorView) => {
@@ -174,18 +214,27 @@ export default function SearchPanel({
     setCount((c) => ({ ...c, current: safe + 1 }));
   };
 
-  // 查询变化 → 防抖同步（编辑：CM query + 计数；预览：DOM 高亮）
+  // 查询变化 → 防抖同步（编辑：CM query + 计数；JSON：Rust 带路径结果；预览：DOM 高亮）
   useEffect(() => {
     const t = setTimeout(() => {
       const jumpKey = `${query}|${caseSensitive}|${wholeWord}|${regexp}`;
       const shouldJump = lastJumpKeyRef.current !== jumpKey;
       lastJumpKeyRef.current = jumpKey;
       if (isRead) {
+        if (hugeSingleLine) {
+          // 压缩单行大文件：整个文档是一个 DOM 文本节点，正则扫描+切分高亮会冻结 UI
+          clearReadMarks();
+          setReadHint("内容过大，按 ⌘E 切到编辑模式查找");
+          setCount({ total: 0, current: 0 });
+          return;
+        }
+        setReadHint(null);
         applyRead();
         // 关键词变化时跳到第一个命中(居中滚动)
         if (shouldJump && marksRef.current.length) paintRead(0);
         return;
       }
+      setReadHint(null);
       const v = viewRef.current;
       if (!v) return;
       v.dispatch({ effects: setSearchQuery.of(cmQuery()) });
@@ -194,11 +243,17 @@ export default function SearchPanel({
         findNext(v);
         centerCurrentEdit(v);
       }
-      recountEdit();
+      if (isJsonDoc) {
+        // JSON：计数与结果列表走 Rust（避免对大文件做全文档光标扫描）
+        if (query.trim()) void runJsonSearch();
+        else setJsonResult(null);
+      } else {
+        recountEdit();
+      }
     }, 150);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, caseSensitive, wholeWord, regexp, replaceText, content, isRead]);
+  }, [query, caseSensitive, wholeWord, regexp, replaceText, content, isRead, isJsonDoc, hugeSingleLine]);
 
   // 卸载：清高亮（编辑清 CM query；预览 unwrap mark）
   useEffect(
@@ -227,7 +282,8 @@ export default function SearchPanel({
     if (!v || !query) return;
     findNext(v);
     centerCurrentEdit(v);
-    recountEdit();
+    // JSON 文档计数来自 Rust 结果，不需要全文档扫描
+    if (!isJsonDoc) recountEdit();
   };
 
   const prev = () => {
@@ -239,7 +295,7 @@ export default function SearchPanel({
     if (!v || !query) return;
     findPrevious(v);
     centerCurrentEdit(v);
-    recountEdit();
+    if (!isJsonDoc) recountEdit();
   };
 
   const doReplaceOne = () => {
@@ -247,7 +303,7 @@ export default function SearchPanel({
     const v = viewRef.current;
     if (!v || !query) return;
     replaceNext(v);
-    recountEdit();
+    if (!isJsonDoc) recountEdit();
   };
 
   const doReplaceAll = () => {
@@ -257,9 +313,10 @@ export default function SearchPanel({
     }
     const v = viewRef.current;
     if (!v || !query) return;
-    const n = count.total;
+    const n = isJsonDoc ? (jsonResult?.total ?? 0) : count.total;
     replaceAll(v);
-    recountEdit();
+    if (isJsonDoc) void runJsonSearch();
+    else recountEdit();
     onToast(n > 0 ? `已替换 ${n} 处` : "没有可替换的内容");
   };
 
@@ -329,7 +386,20 @@ export default function SearchPanel({
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onFindKeyDown}
           />
-          {query && <span className="search-count">{count.total ? `${count.current}/${count.total}` : "0"}</span>}
+          {query && (
+            <span className="search-count">
+              {isJsonDoc && !isRead
+                ? // JSON：计数走 Rust 结果（全量，不受 CM 扫描代价约束）
+                  jsonResult
+                  ? jsonResult.total > 999
+                    ? "999+"
+                    : String(jsonResult.total)
+                  : "…"
+                : count.total
+                ? `${count.current}/${count.total}`
+                : "0"}
+            </span>
+          )}
           <button
             className={`search-toggle${caseSensitive ? " on" : ""}`}
             title="区分大小写"
@@ -385,6 +455,47 @@ export default function SearchPanel({
           <button className="search-text-btn" disabled={isRead || !query} onClick={doReplaceAll}>
             全部替换
           </button>
+        </div>
+      )}
+      {readHint && <div className="json-results-hint">{readHint}</div>}
+      {isJsonDoc && !isRead && query.trim() && jsonResult && (
+        <div className="json-results">
+          <div className="json-results-meta">
+            {jsonResult.total > 999 ? "999+" : jsonResult.total} 处命中
+            {jsonResult.total > 30 ? " · 按字段聚合" : ""}
+          </div>
+          <div className="json-results-list">
+            {jsonResult.total > 30
+              ? // 命中很多：按字段聚合（数组下标塌缩为 []），点击跳到该字段第一处
+                jsonResult.groups.map((g) => (
+                  <button
+                    type="button"
+                    key={g.path}
+                    className="json-hit-row group"
+                    title={`${g.path} · ${g.count} 处`}
+                    onClick={() => jumpToPos(g.firstPos, regexp ? 0 : query.length)}
+                  >
+                    <span className="json-hit-path">{g.path}</span>
+                    <span className="json-hit-count">×{g.count}</span>
+                  </button>
+                ))
+              : jsonResult.hits.map((h, i) => (
+                  <button
+                    type="button"
+                    key={`${h.pos}-${i}`}
+                    className="json-hit-row"
+                    title={h.path}
+                    onClick={() => jumpToPos(h.pos, h.matched.length)}
+                  >
+                    <span className="json-hit-path">{h.path}</span>
+                    <span className="json-hit-preview">
+                      {h.before}
+                      <mark>{h.matched}</mark>
+                      {h.after}
+                    </span>
+                  </button>
+                ))}
+          </div>
         </div>
       )}
     </div>

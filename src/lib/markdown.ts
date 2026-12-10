@@ -324,3 +324,70 @@ export function extractText(html: string): string {
   div.innerHTML = html;
   return div.innerText;
 }
+
+interface LineAnchor {
+  line: number;
+  top: number;
+}
+
+function collectLineAnchors(scrollEl: HTMLElement, mdEl: HTMLElement): LineAnchor[] {
+  const scrollRect = scrollEl.getBoundingClientRect();
+  const base = scrollEl.scrollTop - scrollRect.top;
+  const nodes = mdEl.querySelectorAll<HTMLElement>("[data-line]");
+  const byLine = new Map<number, number>();
+  for (const el of nodes) {
+    const line = Number(el.dataset.line);
+    if (!Number.isFinite(line) || line < 1) continue;
+    const top = el.getBoundingClientRect().top + base;
+    if (!byLine.has(line)) byLine.set(line, top);
+  }
+  return Array.from(byLine.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([line, top]) => ({ line, top }));
+}
+
+/** 读取预览区当前视口顶部对应的 1-based 源码行号（用于分栏滚动同步与切模式保位） */
+export function getPreviewTopLine(scrollEl: HTMLElement, mdEl: HTMLElement): number {
+  if (scrollEl.scrollTop <= 2) return 1;
+  const anchors = collectLineAnchors(scrollEl, mdEl);
+  if (!anchors.length) return 1;
+  const probe = scrollEl.scrollTop + 24;
+  let prevIdx = -1;
+  for (let i = 0; i < anchors.length; i++) {
+    if (anchors[i].top <= probe) prevIdx = i;
+    else break;
+  }
+  if (prevIdx < 0) return anchors[0].line;
+  const a = anchors[prevIdx];
+  const b = anchors[prevIdx + 1];
+  if (!b || b.top <= a.top) return a.line;
+  const ratio = (probe - a.top) / (b.top - a.top);
+  return Math.max(1, Math.round(a.line + ratio * (b.line - a.line)));
+}
+
+/** 将预览区滚动到指定 1-based 源码行号（按相邻 [data-line] 块线性插值） */
+export function scrollPreviewToLine(scrollEl: HTMLElement, mdEl: HTMLElement, line: number): void {
+  if (line <= 1) {
+    scrollEl.scrollTop = 0;
+    return;
+  }
+  const anchors = collectLineAnchors(scrollEl, mdEl);
+  if (!anchors.length) return;
+  let prevIdx = -1;
+  for (let i = 0; i < anchors.length; i++) {
+    if (anchors[i].line <= line) prevIdx = i;
+    else break;
+  }
+  if (prevIdx < 0) {
+    scrollEl.scrollTop = Math.max(0, anchors[0].top - 24);
+    return;
+  }
+  const a = anchors[prevIdx];
+  const b = anchors[prevIdx + 1];
+  if (!b || b.line <= a.line) {
+    scrollEl.scrollTop = Math.max(0, a.top - 24);
+    return;
+  }
+  const ratio = (line - a.line) / (b.line - a.line);
+  scrollEl.scrollTop = Math.max(0, a.top + ratio * (b.top - a.top) - 24);
+}

@@ -1,3 +1,5 @@
+mod jsonfmt;
+mod jsonsearch;
 mod logger;
 
 use base64::{engine::general_purpose, Engine as _};
@@ -64,6 +66,8 @@ pub struct Settings {
     workspace_dir: Option<String>,
     #[serde(default)]
     default_open_mode: Option<String>,
+    #[serde(default)]
+    split_ratio: Option<f64>,
     #[serde(default)]
     plain_text_wrap: Option<bool>,
     #[serde(default)]
@@ -260,7 +264,29 @@ fn read_text_file_impl(path: &Path) -> Result<String, String> {
 
 #[tauri::command]
 fn read_text_file(path: String) -> Result<String, String> {
-    logged_result!("file.read", Some(path.as_str()), serde_json::json!({}), read_text_file_impl(Path::new(&path)))
+    let start = std::time::Instant::now();
+    let result = read_text_file_impl(Path::new(&path));
+    // 只记字节数不落正文：曾把整个文件内容写进日志（50MB 文件 = 50MB 日志行），必须拦住
+    let ms = start.elapsed().as_millis();
+    match &result {
+        Ok(text) => logger::record(
+            "file.read",
+            Some(path.as_str()),
+            serde_json::json!({}),
+            serde_json::json!({ "bytes": text.len() }),
+            None,
+            ms,
+        ),
+        Err(e) => logger::record(
+            "file.read",
+            Some(path.as_str()),
+            serde_json::json!({}),
+            serde_json::Value::Null,
+            Some(e.as_str()),
+            ms,
+        ),
+    }
+    result
 }
 
 // 批量读取多个文件（文件夹打开 / 启动恢复用），读不到的跳过
@@ -283,6 +309,102 @@ fn write_text_file(path: String, content: String) -> Result<(), String> {
         serde_json::json!({ "bytes": content.len() }),
         fs::write(Path::new(&path), content).map_err(|e| e.to_string())
     )
+}
+
+// ===== JSON 工具：流式格式化 / 内容嗅探校验 / 带路径搜索 =====
+// 设计共识：全部走流式扫描（O(深度) 内存），不建 Value 树；字面量逐字节保真。
+
+#[tauri::command]
+fn format_json(content: String, indent: Option<usize>) -> Result<String, jsonfmt::JsonError> {
+    let start = std::time::Instant::now();
+    let result = jsonfmt::format(&content, indent.unwrap_or(4));
+    let ms = start.elapsed().as_millis();
+    // 用户触发的关键动作，成败都记；input 只放字节数，不落正文
+    let input = serde_json::json!({ "bytes": content.len(), "indent": indent });
+    match &result {
+        Ok(out) => logger::record(
+            "json.format",
+            None,
+            input,
+            serde_json::json!({ "bytes": out.len() }),
+            None,
+            ms,
+        ),
+        Err(e) => logger::record(
+            "json.format",
+            None,
+            input,
+            serde_json::Value::Null,
+            Some(&e.message),
+            ms,
+        ),
+    }
+    result
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsonCheck {
+    valid: bool,
+    error: Option<jsonfmt::JsonError>,
+    /// true = 文件超大未做完整校验，仅按首段字节粗判
+    skipped: bool,
+}
+
+/// 内容嗅探确认：扩展名不是 json 但内容疑似 JSON 时调用，读盘校验。
+/// 64MB 以上不整读（避免瞬时内存尖峰），退化为首段粗判。
+#[tauri::command]
+fn check_json_path(path: String) -> JsonCheck {
+    const FULL_CHECK_LIMIT: u64 = 64 * 1024 * 1024;
+    let coarse = |valid: bool| JsonCheck { valid, error: None, skipped: true };
+    match fs::metadata(&path) {
+        Ok(m) if m.len() > FULL_CHECK_LIMIT => {
+            let mut f = match fs::File::open(&path) {
+                Ok(f) => f,
+                Err(_) => return coarse(false),
+            };
+            let mut buf = vec![0u8; 8192];
+            let n = f.read(&mut buf).unwrap_or(0);
+            let head = String::from_utf8_lossy(&buf[..n])
+                .trim_start_matches('\u{feff}')
+                .trim_start()
+                .to_string();
+            coarse(head.starts_with('{') || head.starts_with('['))
+        }
+        Ok(_) => match fs::read_to_string(&path) {
+            Err(_) => coarse(false),
+            Ok(text) => match jsonfmt::validate(&text) {
+                Ok(()) => JsonCheck { valid: true, error: None, skipped: false },
+                Err(e) => JsonCheck { valid: false, error: Some(e), skipped: false },
+            },
+        },
+        Err(_) => coarse(false),
+    }
+}
+
+/// 带路径搜索（内容版）：脏文档 / 未保存文档用。
+#[tauri::command]
+fn search_json(
+    content: String,
+    query: String,
+    case_sensitive: bool,
+    is_regex: bool,
+) -> Result<jsonsearch::SearchResult, String> {
+    let re = jsonsearch::build_regex(&query, case_sensitive, is_regex)?;
+    Ok(jsonsearch::search(&content, &re))
+}
+
+/// 带路径搜索（读盘版）：干净且已保存的文档用，免大内容过 IPC。
+#[tauri::command]
+fn search_json_path(
+    path: String,
+    query: String,
+    case_sensitive: bool,
+    is_regex: bool,
+) -> Result<jsonsearch::SearchResult, String> {
+    let text = read_text_file_impl(Path::new(&path))?;
+    let re = jsonsearch::build_regex(&query, case_sensitive, is_regex)?;
+    Ok(jsonsearch::search(&text, &re))
 }
 
 fn do_create_text_file(parent: &str, name: &str, ext: Option<String>) -> Result<String, String> {
@@ -415,6 +537,13 @@ fn write_binary_file(path: String, data_base64: String) -> Result<(), String> {
         .decode(data_base64)
         .map_err(|e| e.to_string())?;
     fs::write(&p, bytes).map_err(|e| e.to_string())
+}
+
+/// 读取二进制文件（拖入图片上传等），返回标准 base64。
+#[tauri::command]
+fn read_binary_file(path: String) -> Result<String, String> {
+    let bytes = fs::read(&path).map_err(|e| format!("读取文件失败: {e}"))?;
+    Ok(general_purpose::STANDARD.encode(bytes))
 }
 
 /// 复制文件到目标位置（另存为时迁移临时图片用），自动创建目标父目录。
@@ -1305,6 +1434,10 @@ pub fn run() {    let mut builder = tauri::Builder::default()
             read_text_file,
             read_text_files,
             write_text_file,
+            format_json,
+            check_json_path,
+            search_json,
+            search_json_path,
             create_text_file,
             create_directory,
             rename_path,
@@ -1313,6 +1446,7 @@ pub fn run() {    let mut builder = tauri::Builder::default()
             is_likely_binary,
             get_temp_dir,
             write_binary_file,
+            read_binary_file,
             copy_file,
             list_images,
             delete_image,

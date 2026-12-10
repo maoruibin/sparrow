@@ -1,11 +1,12 @@
 import { useEffect, useRef } from "react";
 import { EditorView, keymap, lineNumbers, drawSelection, highlightActiveLine } from "@codemirror/view";
-import { EditorState, Compartment } from "@codemirror/state";
+import { EditorState, Compartment, type Extension } from "@codemirror/state";
 import { search } from "@codemirror/search";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { bracketMatching, indentOnInput, indentUnit, syntaxHighlighting, defaultHighlightStyle } from "@codemirror/language";
+import { bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit, syntaxHighlighting, defaultHighlightStyle } from "@codemirror/language";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { resolveLanguageExtension } from "../lib/editorLanguages";
+import { searchMatchHighlighter } from "../lib/cmSearchHighlight";
 import { findDeclaration, wordAt } from "../lib/gotoSymbol";
 
 const lightTheme = EditorView.theme({
@@ -17,6 +18,24 @@ const lightTheme = EditorView.theme({
   ".cm-activeLine": { backgroundColor: "rgba(0,0,0,0.03)" },
   ".cm-activeLineGutter": { backgroundColor: "rgba(0,0,0,0.04)" },
 });
+
+/** 折叠 gutter 的展开/收起箭头：线性 SVG（design.md 禁 Unicode 字符图标） */
+function foldMarkerDOM(open: boolean): HTMLElement {
+  const span = document.createElement("span");
+  span.className = `fold-marker ${open ? "fold-open" : "fold-closed"}`;
+  span.setAttribute("aria-label", open ? "收起" : "展开");
+  span.innerHTML =
+    `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor"` +
+    ` stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">` +
+    `<path d="${open ? "M4 6l4 4 4-4" : "M6 4l4 4-4 4"}"/></svg>`;
+  return span;
+}
+
+/** JSON 折叠：gutter 箭头 + 键位。foldGutter 自带 codeFolding（光标移入折叠区自动展开）；
+ * 折叠范围只对可视区行计算，超大文件也稳。 */
+function jsonFoldExtensions(): Extension[] {
+  return [foldGutter({ markerDOM: foldMarkerDOM }), keymap.of(foldKeymap)];
+}
 
 interface Props {
   value: string;
@@ -34,8 +53,8 @@ interface Props {
   editorRef?: { current: EditorView | null };
   /** 注册 CodeMirror 滚动容器（分屏滚动联动用） */
   onScroller?: (el: HTMLDivElement | null) => void;
-  /** 处理剪贴板图片，返回要插入的 Markdown 字符串；未处理返回 null */
-  onPasteImage?: (file: File) => Promise<string | null>;
+  /** 处理剪贴板图片（由父组件负责插入占位符、上传/保存与回填） */
+  onPasteImage?: (file: File) => void | Promise<void>;
 }
 
 export default function MarkdownEditor({
@@ -64,6 +83,8 @@ export default function MarkdownEditor({
   const onPasteImageRef = useRef(onPasteImage);
   onPasteImageRef.current = onPasteImage;
   const suppressOnChangeRef = useRef(false);
+  // 编辑器自己发出的内容（引用相同）：value-sync effect 用引用相等短路，避免每键一次 O(n) 全文拷贝比较
+  const lastEmittedRef = useRef<string | null>(null);
   const valueRef = useRef(value);
   valueRef.current = value;
   const languageRef = useRef(language);
@@ -82,30 +103,32 @@ export default function MarkdownEditor({
         highlightActiveLine(),
         keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
         tabSizeComp.current.of([indentUnit.of(" ".repeat(tabSize)), EditorState.tabSize.of(tabSize)]),
-        langComp.current.of(resolveLanguageExtension(language)),
+        // 语言 +（仅 JSON 的）折叠 gutter 同一个 Compartment，语言切换时一起换
+        langComp.current.of([
+          resolveLanguageExtension(language),
+          ...(language === "json" ? jsonFoldExtensions() : []),
+        ]),
+        // 自绘查找面板的命中高亮：CM 内置高亮只在自己面板打开时才画，这里补上（只画可视区）
+        searchMatchHighlighter,
         wrapComp.current.of(wrap ? EditorView.lineWrapping : []),
         // 页内查找：状态 + 命中高亮（无 keymap/panel，快捷键与 UI 由 App 层自绘）
         search(),
         EditorView.updateListener.of((update) => {
           if (update.docChanged && !suppressOnChangeRef.current) {
-            onChangeRef.current(update.state.doc.toString());
+            const text = update.state.doc.toString();
+            lastEmittedRef.current = text;
+            onChangeRef.current(text);
           }
         }),
         EditorView.domEventHandlers({
-          paste: (event, view) => {
+          paste: (event) => {
+            if (!onPasteImageRef.current) return false;
             const file = Array.from(event.clipboardData?.items ?? [])
               .map((item) => item.getAsFile())
               .find((f) => f?.type.startsWith("image/"));
             if (!file) return false;
             event.preventDefault();
-            void onPasteImageRef.current?.(file).then((insert) => {
-              if (!insert) return;
-              const { from, to } = view.state.selection.main;
-              view.dispatch({
-                changes: { from, to, insert },
-                selection: { anchor: from + insert.length },
-              });
-            });
+            void onPasteImageRef.current(file);
             return true;
           },
           mousedown: (event, view) => {
@@ -151,7 +174,10 @@ export default function MarkdownEditor({
 
   useEffect(() => {
     viewRef.current?.dispatch({
-      effects: langComp.current.reconfigure(resolveLanguageExtension(language)),
+      effects: langComp.current.reconfigure([
+        resolveLanguageExtension(language),
+        ...(language === "json" ? jsonFoldExtensions() : []),
+      ]),
     });
   }, [language]);
 
@@ -178,7 +204,10 @@ export default function MarkdownEditor({
 
   useEffect(() => {
     const view = viewRef.current;
-    if (view && view.state.doc.toString() !== value) {
+    if (!view) return;
+    // 打字回环：App state 里的 content 就是编辑器刚发出的同一个字符串引用，直接短路
+    if (value === lastEmittedRef.current) return;
+    if (view.state.doc.toString() !== value) {
       suppressOnChangeRef.current = true;
       try {
         view.dispatch({

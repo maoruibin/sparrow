@@ -18,6 +18,8 @@ tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# JSON 带路径搜索：字面量/正则统一走它（SIMD，免整文件小写拷贝）
+regex = "1"
 base64 = "0.22"
 rust-s3 = "0.37"
 dirs = "6"

@@ -5,7 +5,7 @@
   "identifier": "name.gudong.sparrow",
   "build": {
     "beforeDevCommand": "pnpm dev",
-    "devUrl": "http://localhost:1430",
+    "devUrl": "http://localhost:1431",
     "beforeBuildCommand": "pnpm build",
     "frontendDist": "../dist"
   },
@@ -63,6 +63,13 @@
         "role": "Editor",
         "rank": "Alternate",
         "contentTypes": ["public.comma-separated-values-text"]
+      },
+      {
+        "ext": ["json", "jsonc", "json5"],
+        "name": "JSON File",
+        "role": "Editor",
+        "rank": "Alternate",
+        "contentTypes": ["public.json"]
       }
     ]
   },

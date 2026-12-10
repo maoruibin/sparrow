@@ -16,6 +16,7 @@ type IconName =
   | "panel"
   | "pencil"
   | "eye"
+  | "split"
   | "more"
   | "close"
   | "search"
@@ -27,7 +28,8 @@ type IconName =
   | "log"
   | "compact"
   | "normal"
-  | "wide";
+  | "wide"
+  | "format";
 
 const PATHS: Record<IconName, string[]> = {
   folder: [
@@ -55,6 +57,10 @@ const PATHS: Record<IconName, string[]> = {
   panel: ["M2.5 2.8h11a1 1 0 0 1 1 1v8.4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V3.8a1 1 0 0 1 1-1z", "M6 2.8v10.4"],
   pencil: ["M3 10.5 10 3.5l2.5 2.5L5.5 13z", "M3 10.5 2 14l3.5-1", "M9 4.5l2.5 2.5"],
   eye: ["M1.5 8s2.2-4 6.5-4 6.5 4 6.5 4-2.2 4-6.5 4S1.5 8 1.5 8Z", "M8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"],
+  split: [
+    "M2.5 2.8h11a1 1 0 0 1 1 1v8.4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V3.8a1 1 0 0 1 1-1z",
+    "M8 2.8v10.4",
+  ],
   more: ["M3.5 8h.01M8 8h.01M12.5 8h.01"],
   close: ["M4 4l8 8M12 4l-8 8"],
   search: ["M7 11.5A4.5 4.5 0 1 0 7 2.5a4.5 4.5 0 0 0 0 9z", "M10.5 10.5 14 14"],
@@ -70,6 +76,10 @@ const PATHS: Record<IconName, string[]> = {
   compact: ["M2.5 3.5h11v9h-11z", "M6 5.5h4v5H6z"],
   normal: ["M2.5 3.5h11v9h-11z", "M4.5 5.5h7v5h-7z"],
   wide: ["M2.5 3.5h11v9h-11z", "M3.5 5.5h9v5h-9z"],
+  format: [
+    "M6.2 2.8c-1.4 0-2 .8-2 1.9v1.4c0 .8-.6 1.5-1.7 1.5v.8c1.1 0 1.7.7 1.7 1.5v1.4c0 1.1.6 1.9 2 1.9",
+    "M9.8 2.8c1.4 0 2 .8 2 1.9v1.4c0 .8.6 1.5 1.7 1.5v.8c-1.1 0-1.7.7-1.7 1.5v1.4c0 1.1-.6 1.9-2 1.9",
+  ],
 };
 
 interface IconProps {

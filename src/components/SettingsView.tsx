@@ -10,7 +10,7 @@ import appIcon from "../../src-tauri/icons/icon.png";
 
 type Section = "general" | "appearance" | "editor" | "files" | "image" | "logs" | "about";
 type Theme = "system" | "light" | "dark";
-type OpenMode = "read" | "edit";
+type OpenMode = "read" | "split" | "edit";
 type NewType = "md" | "txt";
 type TabSize = "2" | "4";
 type ContentWidth = "compact" | "normal" | "wide";
@@ -279,7 +279,8 @@ export default function SettingsView({
                 onChange={(v) => onChange({ defaultOpenMode: v })}
                 options={[
                   { value: "read", label: "阅读" },
-                  { value: "edit", label: "编辑" },
+                  { value: "split", label: "分栏" },
+                  { value: "edit", label: "源码" },
                 ]}
               />
             </Row>

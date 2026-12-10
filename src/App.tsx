@@ -4,9 +4,15 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
-import type { DocKind, FileEntry, OpenDoc, Settings } from "./types";
+import type { DocKind, DocMode, FileEntry, JsonSearchResult, OpenDoc, Settings } from "./types";
 import { api } from "./lib/tauri";
-import { renderMarkdown, enhanceRendered, scanTaskLines } from "./lib/markdown";
+import {
+  renderMarkdown,
+  enhanceRendered,
+  scanTaskLines,
+  getPreviewTopLine,
+  scrollPreviewToLine,
+} from "./lib/markdown";
 import Sidebar from "./components/Sidebar";
 import Icon from "./components/Icon";
 import ContextMenu, { type MenuItem } from "./components/ContextMenu";
@@ -27,7 +33,7 @@ import { isMac, isWindows, mod, modShift, basename, dirname } from "./lib/platfo
 import { languageNameForPath } from "./lib/editorLanguages";
 import "./App.css";
 
-type Mode = "read" | "edit";
+type Mode = DocMode;
 type Theme = "system" | "light" | "dark";
 
 interface MenuState {
@@ -73,16 +79,29 @@ function ext(path: string): string {
   return m ? m[1].toLowerCase() : "";
 }
 
+const JSON_EXTS = ["json", "jsonc", "json5"];
+
+/** 扩展名判定 JSON（内容嗅探确认见下方 isJson 嗅探 effect） */
+function isJsonExt(path: string | null): boolean {
+  return !!path && JSON_EXTS.includes(ext(path));
+}
+
+/** 压缩单行大文档（单行 >100KB）：换行测量是病态路径，强制不换行渲染 */
+function isHugeSingleLine(s: string): boolean {
+  return s.length > 100_000 && !s.includes("\n");
+}
+
 /** 按扩展名判定文档类型：md 走渲染，image 只读展示，其余按纯文本 */
 function kindFromPath(path: string): DocKind {
   if (isImagePath(path)) return "image";
   return MD_EXTS.includes(ext(path)) ? "md" : "text";
 }
 
-/** 打开时的默认模式：md 与 csv/tsv 进阅读（表格）视图，image/binary 恒为 read，其余纯文本进编辑 */
-function defaultModeFor(path: string, k: DocKind, setting: Settings["defaultOpenMode"]): "read" | "edit" {
+/** 打开时的默认模式：md 按设置（阅读/分栏/源码），csv/tsv 默认表格或源码，image/binary 恒为 read，其余纯文本进编辑 */
+function defaultModeFor(path: string, k: DocKind, setting: Settings["defaultOpenMode"]): Mode {
   if (k === "image" || k === "binary") return "read";
-  if (k === "md" || (k === "text" && isCsvPath(path))) return setting ?? "read";
+  if (k === "md") return setting ?? "read";
+  if (k === "text" && isCsvPath(path)) return setting === "edit" ? "edit" : "read";
   return "edit";
 }
 
@@ -115,6 +134,24 @@ const IMAGE_EXT: Record<string, string> = {
 
 function imageExtForMime(type: string): string {
   return IMAGE_EXT[type.toLowerCase()] ?? "png";
+}
+
+const EXT_IMAGE_MIME: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  svg: "image/svg+xml",
+  avif: "image/avif",
+  bmp: "image/bmp",
+  ico: "image/x-icon",
+  tiff: "image/tiff",
+  tif: "image/tiff",
+};
+
+function imageMimeForPath(path: string): string {
+  return EXT_IMAGE_MIME[ext(path)] ?? "image/png";
 }
 
 function makeImageName(mime: string): string {
@@ -190,13 +227,22 @@ export default function App() {
   // Cmd+L 跳转到行
   const [showGoToLine, setShowGoToLine] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [splitRatio, setSplitRatio] = useState(0.5);
+  const [splitDragging, setSplitDragging] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [dialog, setDialog] = useState<DialogState>(null);
   const toastTimer = useRef<number | null>(null);
 
   const contentScrollRef = useRef<HTMLDivElement>(null);
+  const splitPaneRef = useRef<HTMLDivElement>(null);
+  const editorScrollerRef = useRef<HTMLDivElement | null>(null);
+  const [editorScroller, setEditorScroller] = useState<HTMLDivElement | null>(null);
+  const scrollSyncLockRef = useRef<"editor" | "preview" | null>(null);
+  const scrollSyncTimerRef = useRef<number | null>(null);
+  const pendingSyncLineRef = useRef<number | null>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
   const renderedPathRef = useRef<string | null>(null);
+  const renderedModeRef = useRef<Mode | null>(null);
   const mdRef = useRef<HTMLDivElement>(null);
   // 纯文本预览的 <pre>(页内查找在预览模式的高亮容器)
   const plainViewRef = useRef<HTMLPreElement>(null);
@@ -225,6 +271,10 @@ export default function App() {
   contentRef.current = content;
   const currentPathRef = useRef(currentPath);
   currentPathRef.current = currentPath;
+  const modeRef = useRef<Mode>(mode);
+  modeRef.current = mode;
+  const kindRef = useRef<DocKind>(kind);
+  kindRef.current = kind;
 
   const resolvedTheme: "light" | "dark" = useMemo(
     () => (theme === "system" ? (systemDark ? "dark" : "light") : theme),
@@ -234,7 +284,16 @@ export default function App() {
   const tabSize = settings.tabSize ?? 4;
   const editorWrap = settings.editorWrap ?? true;
   const contentWidth = settings.contentWidth ?? "normal";
-  const editorLanguage = kind === "md" ? "md" : (languageNameForPath(currentPath) ?? "text");
+  // JSON 文档强制 json 语言（.txt 装 JSON 嗅探命中时也走 json：折叠 gutter + 语法高亮）
+  const editorLanguage =
+    kind === "md"
+      ? "md"
+      : kind === "text" && active?.isJson
+      ? "json"
+      : (languageNameForPath(currentPath) ?? "text");
+  const isJsonDoc = kind === "text" && !!active?.isJson;
+  // 压缩单行大文档强制关换行（换行模式下的超长行是病态路径）
+  const editorWrapEffective = editorWrap && !active?.hugeSingleLine;
 
   /** csv/tsv 在阅读模式下渲染成表格；解析只在表格视图激活时做，避免编辑大文件每键重解析 */
   const csvToggle = kind === "text" && isCsvPath(currentPath);
@@ -255,6 +314,9 @@ export default function App() {
       if (cancelled) return;
       setSettings(s);
       setTheme(s.theme ?? "system");
+      if (typeof s.splitRatio === "number" && s.splitRatio >= 0.25 && s.splitRatio <= 0.75) {
+        setSplitRatio(s.splitRatio);
+      }
       // 侧边栏可见性仅主窗口恢复；新窗口（⌘N）完全从零开始，像 VS Code 新窗口
       setSidebarVisible(isMain ? s.sidebarVisible ?? false : false);
       // 文档 Tab 仅主窗口恢复；新窗口（win-N）从空文档区开始
@@ -293,6 +355,9 @@ export default function App() {
                 dirty: false,
                 mode: defaultModeFor(f.path, k, s.defaultOpenMode),
                 kind: k,
+                // json 系扩展名直接判定；其他扩展名留给嗅探 effect 确认
+                isJson: k === "text" && isJsonExt(f.path) ? true : undefined,
+                hugeSingleLine: k === "text" ? isHugeSingleLine(f.content) : undefined,
               };
             }),
             ...otherDocs,
@@ -397,23 +462,15 @@ export default function App() {
     [showToast]
   );
 
-  const pasteImage = useCallback(
-    async (file: File): Promise<string | null> => {
+  const uploadOrSaveImageBase64 = useCallback(
+    async (base64: string, mime: string, name: string, sourceLabel: "paste" | "drop"): Promise<string | null> => {
       const currentPath = currentPathRef.current;
-      const name = makeImageName(file.type || "image/png");
-      const mime = file.type || "image/png";
       const imageHost = settingsRef.current.imageHost;
-
-      // 链路埋点：粘贴捕获（写行为日志，设置页可查）
-      void api.logEvent("image.paste", { file: name, mime, size: file.size }, currentPath);
-
       try {
-        const base64 = await blobToBase64(file);
-
         if (imageHost?.enabled) {
           void api.logEvent(
             "image.upload.start",
-            { file: name, endpoint: imageHost.endpoint, bucket: imageHost.bucket, prefix: imageHost.prefix },
+            { file: name, source: sourceLabel, endpoint: imageHost.endpoint, bucket: imageHost.bucket, prefix: imageHost.prefix },
             currentPath
           );
           const record = await api.uploadImageToS3(base64, mime, name, currentPath);
@@ -421,7 +478,7 @@ export default function App() {
           return `![](${record.url})`;
         }
 
-        void api.logEvent("image.saveLocal", { file: name, reason: "图床未启用" }, currentPath);
+        void api.logEvent("image.saveLocal", { file: name, source: sourceLabel, reason: "图床未启用" }, currentPath);
         let savedPath: string;
         let markdownSrc: string;
         if (currentPath) {
@@ -441,13 +498,99 @@ export default function App() {
         return `![](${markdownSrc})`;
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
-        void api.logEvent("image.paste.error", { file: name, err: msg }, currentPath);
-        console.error("粘贴图片失败", e);
-        showToast(`粘贴图片失败：${msg.slice(0, 60)}`);
+        void api.logEvent(`image.${sourceLabel}.error`, { file: name, err: msg }, currentPath);
+        console.error("插入图片失败", e);
+        showToast(`插入图片失败：${msg.slice(0, 60)}`);
         return null;
       }
     },
     [showToast]
+  );
+
+  /** 先在光标处插入上传占位符，完成后原地替换（支持上传期间继续输入或切换 Tab） */
+  const insertImageWithPlaceholder = useCallback(
+    async (task: () => Promise<string | null>, suffix = ""): Promise<void> => {
+      const view = editorViewRef.current;
+      const targetDocId = activeIdRef.current;
+      if (!view || !targetDocId) return;
+
+      const label = settingsRef.current.imageHost?.enabled ? "上传中..." : "保存图片中...";
+      const token = `uploading-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const placeholder = `![${label}](${token})`;
+      const { from, to } = view.state.selection.main;
+      const insertText = `${placeholder}${suffix}`;
+      view.dispatch({
+        changes: { from, to, insert: insertText },
+        selection: { anchor: from + insertText.length },
+      });
+
+      const result = await task();
+      const replacement = result ?? "";
+
+      const curView = editorViewRef.current;
+      if (curView && activeIdRef.current === targetDocId) {
+        const docText = curView.state.doc.toString();
+        const idx = docText.indexOf(placeholder);
+        if (idx >= 0) {
+          curView.dispatch({
+            changes: { from: idx, to: idx + placeholder.length, insert: replacement },
+          });
+          return;
+        }
+      }
+      setDocs((prev) =>
+        prev.map((d) =>
+          d.id === targetDocId && d.content.includes(placeholder)
+            ? { ...d, content: d.content.replace(placeholder, replacement), dirty: true }
+            : d
+        )
+      );
+    },
+    []
+  );
+
+  const pasteImage = useCallback(
+    async (file: File): Promise<void> => {
+      const currentPath = currentPathRef.current;
+      const mime = file.type || "image/png";
+      const name = makeImageName(mime);
+      void api.logEvent("image.paste", { file: name, mime, size: file.size }, currentPath);
+      await insertImageWithPlaceholder(async () => {
+        try {
+          const base64 = await blobToBase64(file);
+          return await uploadOrSaveImageBase64(base64, mime, name, "paste");
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          showToast(`读取剪贴板图片失败：${msg.slice(0, 60)}`);
+          return null;
+        }
+      });
+    },
+    [insertImageWithPlaceholder, uploadOrSaveImageBase64, showToast]
+  );
+
+  const dropImagePaths = useCallback(
+    async (paths: string[]): Promise<void> => {
+      const currentPath = currentPathRef.current;
+      for (let i = 0; i < paths.length; i++) {
+        const filePath = paths[i];
+        const mime = imageMimeForPath(filePath);
+        const name = makeImageName(mime);
+        const suffix = i < paths.length - 1 ? "\n" : "";
+        void api.logEvent("image.drop", { file: name, mime, src: filePath }, currentPath);
+        await insertImageWithPlaceholder(async () => {
+          try {
+            const base64 = await api.readBinaryFile(filePath);
+            return await uploadOrSaveImageBase64(base64, mime, name, "drop");
+          } catch (e) {
+            const msg = e instanceof Error ? e.message : String(e);
+            showToast(`读取拖入图片失败：${msg.slice(0, 60)}`);
+            return null;
+          }
+        }, suffix);
+      }
+    },
+    [insertImageWithPlaceholder, uploadOrSaveImageBase64, showToast]
   );
 
   // Finder 右键「新建」Quick Action 安装/卸载（仅 macOS 真正生效）
@@ -546,6 +689,9 @@ export default function App() {
           dirty: false,
           mode: defaultModeFor(path, isBinary ? "binary" : k, settingsRef.current.defaultOpenMode),
           kind: isBinary ? "binary" : k,
+          // json 系扩展名直接判定；其他扩展名留给嗅探 effect 确认（undefined = 待判定）
+          isJson: !isBinary && k === "text" && isJsonExt(path) ? true : undefined,
+          hugeSingleLine: !isBinary && k === "text" ? isHugeSingleLine(text) : undefined,
         };
         const nextDocs = [...docsRef.current, doc];
         setDocs(nextDocs);
@@ -759,9 +905,125 @@ export default function App() {
     }
   }, [saveAs, updateActive, showToast]);
 
+  /** 一键格式化 JSON：Rust 流式实现（字面量保真），单事务全文替换（undo 一步还原） */
+  const formatJsonDoc = useCallback(async () => {
+    const view = editorViewRef.current;
+    const indent = settingsRef.current.tabSize ?? 4;
+    try {
+      const formatted = await api.formatJson(contentRef.current, indent);
+      // 格式化会改变行结构：hugeSingleLine（压缩单行）标记随之重算
+      const nextHuge = isHugeSingleLine(formatted);
+      if (view) {
+        // 编辑模式：对 CodeMirror 派发单次全文替换；onChange 链自动置 dirty
+        view.dispatch({
+          changes: { from: 0, to: view.state.doc.length, insert: formatted },
+          effects: EditorView.scrollIntoView(0, { y: "start" }),
+        });
+        view.focus();
+        updateActive({ hugeSingleLine: nextHuge });
+      } else {
+        // 阅读模式（编辑器未挂载）：直接改文档状态
+        updateActive({ content: formatted, dirty: true, hugeSingleLine: nextHuge });
+      }
+      showToast("已格式化");
+    } catch (e) {
+      const err = e as { line?: number; col?: number; message?: string };
+      if (typeof err?.line === "number") {
+        showToast(`第 ${err.line} 行第 ${err.col} 列：${err.message}`);
+      } else {
+        const msg = err instanceof Error ? err.message : String(e);
+        showToast(`格式化失败：${msg.slice(0, 60)}`);
+      }
+    }
+  }, [updateActive, showToast]);
+
+  /** JSON 带路径查找：干净且已保存的文档走读盘版（免大内容过 IPC），脏/未保存走内容版 */
+  const jsonSearch = useCallback(
+    (query: string, caseSensitive: boolean, isRegex: boolean): Promise<JsonSearchResult> => {
+      const path = currentPathRef.current;
+      const doc = docsRef.current.find((d) => d.id === activeIdRef.current);
+      if (path && doc && !doc.dirty) {
+        return api.searchJsonPath(path, query, caseSensitive, isRegex);
+      }
+      return api.searchJson(contentRef.current, query, caseSensitive, isRegex);
+    },
+    []
+  );
+
+  const handleEditorScroller = useCallback((el: HTMLDivElement | null) => {
+    editorScrollerRef.current = el;
+    setEditorScroller(el);
+  }, []);
+
+  /** 切换模式并记录当前阅读/编辑源码行号，便于切后保位 */
+  const setDocMode = useCallback(
+    (nextMode: Mode) => {
+      if (nextMode === modeRef.current) return;
+      if (kindRef.current === "md") {
+        if (modeRef.current === "read") {
+          const scrollEl = contentScrollRef.current;
+          const mdEl = mdRef.current;
+          if (scrollEl && mdEl) {
+            pendingSyncLineRef.current = getPreviewTopLine(scrollEl, mdEl);
+          }
+        } else {
+          const view = editorViewRef.current;
+          const scroller = editorScrollerRef.current;
+          if (view && scroller) {
+            const block = view.lineBlockAtHeight(scroller.scrollTop);
+            pendingSyncLineRef.current = view.state.doc.lineAt(block.from).number;
+          }
+        }
+      }
+      updateActive({ mode: nextMode });
+    },
+    [updateActive]
+  );
+
   const toggleSource = useCallback(() => {
-    updateActive({ mode: mode === "read" ? "edit" : "read" });
-  }, [updateActive, mode]);
+    if (kindRef.current === "md") {
+      setDocMode(modeRef.current === "read" ? "edit" : "read");
+    } else {
+      updateActive({ mode: modeRef.current === "read" ? "edit" : "read" });
+    }
+  }, [setDocMode, updateActive]);
+
+  const toggleSplit = useCallback(() => {
+    if (kindRef.current !== "md") return;
+    setDocMode(modeRef.current === "split" ? "read" : "split");
+  }, [setDocMode]);
+
+  /** 分栏分割线拖拽调整比例 */
+  const startSplitResize = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      const pane = splitPaneRef.current;
+      if (!pane) return;
+      setSplitDragging(true);
+      let latest = splitRatio;
+      const onMove = (ev: MouseEvent) => {
+        const rect = pane.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        const next = Math.max(0.25, Math.min(0.75, (ev.clientX - rect.left) / rect.width));
+        latest = next;
+        setSplitRatio(next);
+      };
+      const onUp = () => {
+        setSplitDragging(false);
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+        saveSettings({ splitRatio: Number(latest.toFixed(3)) });
+      };
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    },
+    [splitRatio, saveSettings]
+  );
+
+  const resetSplitRatio = useCallback(() => {
+    setSplitRatio(0.5);
+    saveSettings({ splitRatio: 0.5 });
+  }, [saveSettings]);
 
   const toggleSidebar = useCallback(() => {
     setSidebarVisible((prev) => {
@@ -771,7 +1033,41 @@ export default function App() {
     });
   }, [saveSettings]);
 
-  const taskLines = useMemo(() => scanTaskLines(content), [content]);
+  // JSON 内容识别：激活的 text 文档未判定过、扩展名非 json 系、首字符疑似 JSON（{ 或 [）时读盘校验确认。
+  // 覆盖打开与重启恢复两条路；后台 Tab 等激活时才补判定，恢复时不多花 IPC。
+  useEffect(() => {
+    if (!active || active.kind !== "text" || active.isJson !== undefined) return;
+    const docPath = active.path;
+    if (!docPath || isJsonExt(docPath)) {
+      // 未保存文档按首字符宽松判定（格式化时会严格校验兜底）；json 系扩展名直接认
+      const first = content[0];
+      updateActive({ isJson: isJsonExt(docPath) || first === "{" || first === "[" });
+      return;
+    }
+    const first = content[0];
+    if (first !== "{" && first !== "[") {
+      updateActive({ isJson: false });
+      return;
+    }
+    let cancelled = false;
+    api
+      .checkJsonPath(docPath)
+      .then((res) => {
+        if (!cancelled) updateActive({ isJson: res.valid });
+      })
+      .catch(() => {
+        if (!cancelled) updateActive({ isJson: false });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [active?.id, active?.kind, active?.isJson, content, updateActive]);
+
+  // 任务列表行只对 md 有意义；大文件跳过（全文 split 的 O(n) 每键重算）
+  const taskLines = useMemo(
+    () => (kind === "md" && content.length <= 1_000_000 ? scanTaskLines(content) : []),
+    [content, kind]
+  );
 
   const toggleTask = useCallback(
     (line: number, checked: boolean) => {
@@ -794,46 +1090,160 @@ export default function App() {
     [updateActive]
   );
 
-  // 渲染阅读模式（同文档重渲染保持滚动）；仅 Markdown 走渲染，纯文本直接展示原文
+  // 渲染预览（阅读模式立即渲染；分栏模式打字时 120ms 防抖，切文档/切模式立即渲染）
   useEffect(() => {
-    if (kind !== "md" || mode !== "read") {
+    const showPreview = kind === "md" && (mode === "read" || mode === "split");
+    if (!showPreview) {
       setHtml("");
+      renderedModeRef.current = mode;
       return;
     }
     const path = currentPathRef.current;
     const fileDir = path ? dirname(path) : undefined;
-    const scrollEl = contentScrollRef.current;
-    const prevTop = scrollEl?.scrollTop ?? 0;
     const sameDoc = renderedPathRef.current === path;
+    const sameMode = renderedModeRef.current === mode;
     renderedPathRef.current = path;
+    renderedModeRef.current = mode;
+
+    const runRender = () => {
+      const scrollEl = contentScrollRef.current;
+      const prevTop = scrollEl?.scrollTop ?? 0;
       setHtml(renderMarkdown(content, fileDir));
-    if (sameDoc && scrollEl) {
-      requestAnimationFrame(() => {
+      // 阅读模式同文档重渲染（如勾选任务列表）保持原滚动位置；分栏模式由行号同步接管
+      if (mode === "read" && sameDoc && sameMode && scrollEl && pendingSyncLineRef.current === null) {
         requestAnimationFrame(() => {
-          scrollEl.scrollTop = prevTop;
+          requestAnimationFrame(() => {
+            scrollEl.scrollTop = prevTop;
+          });
         });
-      });
+      }
+    };
+
+    if (mode === "split" && sameDoc && sameMode) {
+      const timer = window.setTimeout(runRender, 120);
+      return () => window.clearTimeout(timer);
     }
+    runRender();
   }, [content, mode, kind]);
 
   useEffect(() => {
-    if (kind !== "md" || mode !== "read" || !mdRef.current) return;
-    enhanceRendered(mdRef.current, resolvedTheme, {
+    const showPreview = kind === "md" && (mode === "read" || mode === "split");
+    if (!showPreview || !mdRef.current) return;
+    void enhanceRendered(mdRef.current, resolvedTheme, {
       taskLines,
       onTaskToggle: toggleTask,
       onToast: showToast,
+    }).then(() => {
+      // 切入阅读/分栏模式后恢复切前记录的源码行号
+      const targetLine = pendingSyncLineRef.current;
+      if (targetLine !== null && contentScrollRef.current && mdRef.current) {
+        scrollPreviewToLine(contentScrollRef.current, mdRef.current, targetLine);
+        if (mode === "read") {
+          pendingSyncLineRef.current = null;
+        }
+      }
     });
   }, [html, mode, kind, resolvedTheme, taskLines, toggleTask, showToast]);
 
-  // 拖拽：文件夹→侧边栏树；单文件→开 Tab
+  // 切入编辑/分栏模式后恢复切前记录的源码行号到编辑器
+  useEffect(() => {
+    if (kind !== "md" || (mode !== "edit" && mode !== "split")) return;
+    const targetLine = pendingSyncLineRef.current;
+    if (targetLine === null) return;
+    const view = editorViewRef.current;
+    const scroller = editorScroller;
+    if (!view || !scroller) return;
+    requestAnimationFrame(() => {
+      const clamped = Math.max(1, Math.min(targetLine, view.state.doc.lines));
+      const pos = view.state.doc.line(clamped).from;
+      const block = view.lineBlockAt(pos);
+      scroller.scrollTop = Math.max(0, block.top - 16);
+      pendingSyncLineRef.current = null;
+    });
+  }, [mode, kind, editorScroller]);
+
+  // 分栏模式：编辑器 ↔ 预览区基于 [data-line] 双向滚动同步（带防回弹锁）
+  useEffect(() => {
+    if (kind !== "md" || mode !== "split") return;
+    const preview = contentScrollRef.current;
+    const scroller = editorScroller;
+    if (!preview || !scroller) return;
+
+    const armLock = (who: "editor" | "preview") => {
+      scrollSyncLockRef.current = who;
+      if (scrollSyncTimerRef.current) window.clearTimeout(scrollSyncTimerRef.current);
+      scrollSyncTimerRef.current = window.setTimeout(() => {
+        scrollSyncLockRef.current = null;
+      }, 90);
+    };
+
+    const onEditorScroll = () => {
+      if (scrollSyncLockRef.current === "preview") return;
+      const view = editorViewRef.current;
+      const mdEl = mdRef.current;
+      if (!view || !mdEl) return;
+      armLock("editor");
+      if (scroller.scrollTop <= 2) {
+        preview.scrollTop = 0;
+        return;
+      }
+      if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4) {
+        preview.scrollTop = preview.scrollHeight;
+        return;
+      }
+      const block = view.lineBlockAtHeight(scroller.scrollTop);
+      const topLine = view.state.doc.lineAt(block.from).number;
+      scrollPreviewToLine(preview, mdEl, topLine);
+    };
+
+    const onPreviewScroll = () => {
+      if (scrollSyncLockRef.current === "editor") return;
+      const view = editorViewRef.current;
+      const mdEl = mdRef.current;
+      if (!view || !mdEl) return;
+      armLock("preview");
+      if (preview.scrollTop <= 2) {
+        scroller.scrollTop = 0;
+        return;
+      }
+      if (preview.scrollTop + preview.clientHeight >= preview.scrollHeight - 4) {
+        scroller.scrollTop = scroller.scrollHeight;
+        return;
+      }
+      const topLine = getPreviewTopLine(preview, mdEl);
+      const clamped = Math.max(1, Math.min(topLine, view.state.doc.lines));
+      const pos = view.state.doc.line(clamped).from;
+      const block = view.lineBlockAt(pos);
+      scroller.scrollTop = Math.max(0, block.top);
+    };
+
+    scroller.addEventListener("scroll", onEditorScroll, { passive: true });
+    preview.addEventListener("scroll", onPreviewScroll, { passive: true });
+    return () => {
+      scroller.removeEventListener("scroll", onEditorScroll);
+      preview.removeEventListener("scroll", onPreviewScroll);
+    };
+  }, [kind, mode, editorScroller]);
+
+  // 拖拽：编辑/分栏态拖入图片→直接上传/保存并插入光标处；其余文件夹→侧边栏树，单文件→开 Tab
   useEffect(() => {
     const unlisten = getCurrentWebview().onDragDropEvent((event) => {
       if (event.payload.type === "over") {
         setDragOver(true);
       } else if (event.payload.type === "drop") {
         setDragOver(false);
-        const path = event.payload.paths[0];
-        if (!path) return;
+        const paths = event.payload.paths;
+        if (!paths.length) return;
+        const canInsertImage =
+          activeIdRef.current !== null &&
+          kindRef.current === "md" &&
+          (modeRef.current === "edit" || modeRef.current === "split") &&
+          paths.every(isImagePath);
+        if (canInsertImage) {
+          void dropImagePaths(paths);
+          return;
+        }
+        const path = paths[0];
         openFolder(path).then((ok) => {
           if (!ok) void openPath(path);
         });
@@ -844,7 +1254,7 @@ export default function App() {
     return () => {
       unlisten.then((fn) => fn());
     };
-  }, [openFolder, openPath]);
+  }, [openFolder, openPath, dropImagePaths]);
 
   // 系统菜单「Markdown → 设置…」事件
   useEffect(() => {
@@ -898,13 +1308,20 @@ export default function App() {
     };
   }, [openPath, showToast]);
 
-  // Tab 集合变化 → 全量上报监听列表（只监听可编辑的 md/text；后端变化时 emit file-changed）
+  // Tab 路径集合变化 → 全量上报监听列表（只监听可编辑的 md/text）。
+  // 依赖路径串而非 docs 数组：否则每敲一键都会全量重建 Rust 侧文件监听器。
+  const watchPathsKey = useMemo(
+    () =>
+      docs
+        .filter((d) => d.path && (d.kind === "md" || d.kind === "text"))
+        .map((d) => d.path as string)
+        .join("\n"),
+    [docs]
+  );
   useEffect(() => {
-    const paths = docs
-      .filter((d) => d.path && (d.kind === "md" || d.kind === "text"))
-      .map((d) => d.path as string);
+    const paths = watchPathsKey ? watchPathsKey.split("\n") : [];
     api.watchFiles(paths).catch(() => {});
-  }, [docs]);
+  }, [watchPathsKey]);
 
   // 外部修改到达：无未保存修改则静默重读；有冲突则让用户选（绝不静默覆盖本地编辑）。
   // 本应用自己的保存也会触发通知，重读后内容一致即忽略，等于空转。
@@ -931,7 +1348,11 @@ export default function App() {
           if (!reload) return;
         }
         setDocs((ds) =>
-          ds.map((d) => (d.id === doc.id ? { ...d, content: disk, dirty: false } : d))
+          ds.map((d) =>
+            d.id === doc.id
+              ? { ...d, content: disk, dirty: false, hugeSingleLine: isHugeSingleLine(disk) }
+              : d
+          )
         );
       });
     })();
@@ -980,12 +1401,21 @@ export default function App() {
       } else if (key === "e") {
         e.preventDefault();
         toggleSource();
+      } else if (key === "\\") {
+        e.preventDefault();
+        toggleSplit();
       } else if (key === "b" && e.shiftKey) {
         e.preventDefault();
         toggleSidebar();
       } else if (key === ",") {
         e.preventDefault();
         setShowSettings((s) => !s);
+      } else if (key === "f" && e.shiftKey) {
+        // ⇧⌘F 格式化 JSON（仅 JSON 文档生效）
+        e.preventDefault();
+        if (kindRef.current === "text" && docsRef.current.find((d) => d.id === activeIdRef.current)?.isJson) {
+          void formatJsonDoc();
+        }
       } else if (key === "f") {
         // 页内查找/替换:Option 同时按 = 直接展开替换行聚焦。面板已开时由面板自己的
         // capture 监听接管(Cmd+F 只聚焦查找框),不会走到这里。
@@ -1005,7 +1435,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [openFolder, pickFile, closeDoc, saveFile, saveAs, toggleSource, toggleSidebar, newDoc, showQuickSwitcher, quickSwitcherPathOnly]);
+  }, [openFolder, pickFile, closeDoc, saveFile, saveAs, toggleSource, toggleSplit, toggleSidebar, newDoc, showQuickSwitcher, quickSwitcherPathOnly]);
 
   const copyFromEditor = useCallback(async () => {
     const view = editorViewRef.current;
@@ -1277,6 +1707,15 @@ export default function App() {
         { label: "新建文件", kbd: mod() + "T", onClick: newDoc },
         { label: "最近文件", kbd: mod() + "P", onClick: () => setShowQuickSwitcher(true) },
         { label: "separator", separator: true, onClick: () => {} },
+        ...(kind === "md"
+          ? [
+              {
+                label: mode === "split" ? "退出分栏" : "分栏预览",
+                kbd: mod() + "\\",
+                onClick: toggleSplit,
+              },
+            ]
+          : []),
         {
           label: mode === "read" ? "查看源码" : "返回预览",
           kbd: mod() + "E",
@@ -1297,6 +1736,9 @@ export default function App() {
           kbd: mod() + "L",
           onClick: () => setShowGoToLine(true),
         },
+        ...(isJsonDoc
+          ? [{ label: "格式化 JSON", kbd: modShift() + "F", onClick: () => void formatJsonDoc() }]
+          : []),
         { label: "separator", separator: true, onClick: () => {} },
         { label: "设置", kbd: mod() + ",", onClick: () => setShowSettings(true) },
         { label: "separator", separator: true, onClick: () => {} },
@@ -1323,7 +1765,9 @@ export default function App() {
   };
 
   const charCount = content.length;
+  // 大文件跳过三遍正则的全文统计（-1 表示未统计），只在保存/打开的体量下才即时算
   const wordCount = useMemo(() => {
+    if (content.length > 300_000) return -1;
     const t = content.replace(/```[\s\S]*?```/g, " ").replace(/[#>*`~\-_\[\]()!|]/g, " ");
     const cjk = (t.match(/[\u4e00-\u9fff]/g) || []).length;
     const words = t.split(/\s+/).filter(Boolean).length;
@@ -1353,15 +1797,60 @@ export default function App() {
         {isMac && <div className="tb-spacer" data-tauri-drag-region />}
         <div className="tb-title">{active?.name ?? "Sparrow"}</div>
         <div className="tb-actions">
-          {active && kind !== "image" && kind !== "binary" && (
+          {active && kind === "md" && (
+            <div className="tb-mode-group" role="group" aria-label="视图模式">
+              <button
+                type="button"
+                className={`tb-mode-btn${mode === "read" ? " active" : ""}`}
+                title={`阅读 (${mod()}E)`}
+                aria-label="阅读"
+                aria-pressed={mode === "read"}
+                onClick={() => setDocMode("read")}
+              >
+                <Icon name="eye" size={14} />
+              </button>
+              <button
+                type="button"
+                className={`tb-mode-btn${mode === "split" ? " active" : ""}`}
+                title={`分栏 (${mod()}\\ )`.replace(" )", ")")}
+                aria-label="分栏"
+                aria-pressed={mode === "split"}
+                onClick={() => setDocMode("split")}
+              >
+                <Icon name="split" size={14} />
+              </button>
+              <button
+                type="button"
+                className={`tb-mode-btn${mode === "edit" ? " active" : ""}`}
+                title={`源码 (${mod()}E)`}
+                aria-label="源码"
+                aria-pressed={mode === "edit"}
+                onClick={() => setDocMode("edit")}
+              >
+                <Icon name="pencil" size={14} />
+              </button>
+            </div>
+          )}
+          {active && kind === "text" && (
             <button
               className="tb-toggle"
-              title={mode === "read" ? `编辑 (${mod()}E)` : csvToggle ? `表格 (${mod()}E)` : kind === "text" ? `查看 (${mod()}E)` : `预览 (${mod()}E)`}
-              aria-label={mode === "read" ? "编辑" : csvToggle ? "表格" : kind === "text" ? "查看" : "预览"}
+              title={mode === "read" ? `编辑 (${mod()}E)` : csvToggle ? `表格 (${mod()}E)` : `查看 (${mod()}E)`}
+              aria-label={mode === "read" ? "编辑" : csvToggle ? "表格" : "查看"}
               onClick={toggleSource}
             >
               <Icon name={mode === "read" ? "pencil" : "eye"} size={14} />
-              <span>{mode === "read" ? "编辑" : csvToggle ? "表格" : kind === "text" ? "查看" : "预览"}</span>
+              <span>{mode === "read" ? "编辑" : csvToggle ? "表格" : "查看"}</span>
+            </button>
+          )}
+          {active && isJsonDoc && (
+            <button
+              className="tb-toggle"
+              title={`格式化 JSON (${modShift()}F)`}
+              aria-label="格式化 JSON"
+              onClick={() => void formatJsonDoc()}
+            >
+              <Icon name="format" size={14} />
+              <span>格式化</span>
             </button>
           )}
           <button
@@ -1478,7 +1967,7 @@ export default function App() {
                     editorRef={editorViewRef}
                     showLineNumbers={lineNumbersOn}
                     tabSize={tabSize}
-                    wrap={editorWrap}
+                    wrap={editorWrapEffective}
                     onChange={(v) => updateActive({ content: v, dirty: true })}
                   />
                 )
@@ -1490,14 +1979,52 @@ export default function App() {
                     dangerouslySetInnerHTML={{ __html: html }}
                   />
                 </div>
+              ) : mode === "split" ? (
+                <div
+                  className={`split-pane${splitDragging ? " resizing" : ""}`}
+                  ref={splitPaneRef}
+                >
+                  <div className="split-editor" style={{ flexBasis: `${splitRatio * 100}%` }}>
+                    <MarkdownEditor
+                      value={content}
+                      theme={resolvedTheme}
+                      editorRef={editorViewRef}
+                      onScroller={handleEditorScroller}
+                      showLineNumbers={lineNumbersOn}
+                      tabSize={tabSize}
+                      wrap={editorWrapEffective}
+                      onChange={(v) => updateActive({ content: v, dirty: true })}
+                      onPasteImage={pasteImage}
+                    />
+                  </div>
+                  <div
+                    className="split-divider"
+                    role="separator"
+                    aria-orientation="vertical"
+                    title="拖动调整比例，双击复位"
+                    onMouseDown={startSplitResize}
+                    onDoubleClick={resetSplitRatio}
+                  />
+                  <div className="split-preview">
+                    <div className="content-scroll split-scroll" ref={contentScrollRef}>
+                      <div
+                        className={`md-container markdown-body${resolvedTheme === "dark" ? " dark" : ""}`}
+                        ref={mdRef}
+                        dangerouslySetInnerHTML={{ __html: html }}
+                      />
+                    </div>
+                  </div>
+                </div>
               ) : (
                 <MarkdownEditor
                   value={content}
                   theme={resolvedTheme}
                   editorRef={editorViewRef}
+                  onScroller={handleEditorScroller}
                   showLineNumbers={lineNumbersOn}
                   tabSize={tabSize}
-                  wrap={editorWrap}
+                  wrap={editorWrapEffective}
+                  language={editorLanguage}
                   onChange={(v) => updateActive({ content: v, dirty: true })}
                   onPasteImage={pasteImage}
                 />
@@ -1539,7 +2066,9 @@ export default function App() {
                       ? mode === "read" ? "表格" : "源码"
                       : kind === "text"
                       ? mode === "read" ? "查看" : "编辑"
-                      : mode === "read" ? "阅读" : "源码"} · ${wordCount} 字 · ${charCount} 字符`}
+                      : mode === "read" ? "阅读" : mode === "split" ? "分栏" : "源码"}${
+                      isJsonDoc && active?.hugeSingleLine ? " · 压缩 JSON" : ""
+                    } · ${wordCount < 0 ? "—" : `${wordCount} 字`} · ${charCount} 字符`}
               </span>
             </div>
           )}
@@ -1553,6 +2082,9 @@ export default function App() {
           previewRef={mode === "read" && kind === "text" ? plainViewRef : mdRef}
           isRead={mode === "read"}
           content={content}
+          isJsonDoc={isJsonDoc}
+          hugeSingleLine={!!active?.hugeSingleLine}
+          jsonSearch={jsonSearch}
           initialQuery={searchPanel.query}
           initialFocus={searchPanel.replace ? "replace" : "find"}
           onToast={showToast}

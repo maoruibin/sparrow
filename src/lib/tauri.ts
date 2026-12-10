@@ -1,5 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { ContentHit, FileContent, FileEntry, ImageRecord, PathResolution, Settings } from "../types";
+import type {
+  ContentHit,
+  FileContent,
+  FileEntry,
+  ImageRecord,
+  JsonCheck,
+  JsonSearchResult,
+  PathResolution,
+  Settings,
+} from "../types";
 
 export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
@@ -32,6 +41,8 @@ export const api = {
   getTempDir: () => invoke<string>("get_temp_dir"),
   writeBinaryFile: (path: string, dataBase64: string) =>
     invoke<void>("write_binary_file", { path, dataBase64 }),
+  readBinaryFile: (path: string) =>
+    invoke<string>("read_binary_file", { path }),
   copyFile: (src: string, dst: string) =>
     invoke<void>("copy_file", { src, dst }),
   listImages: () => invoke<ImageRecord[]>("list_images"),
@@ -58,6 +69,15 @@ export const api = {
   drainPendingOpenFile: () => invoke<string | null>("drain_pending_open_file"),
   // 外部修改监听：全量替换已打开文件列表，变化时后端 emit "file-changed"
   watchFiles: (paths: string[]) => invoke<void>("watch_files", { paths }),
+  // ===== JSON 工具（Rust 侧流式实现，不建值树，字面量保真）=====
+  formatJson: (content: string, indent: number) =>
+    invoke<string>("format_json", { content, indent }),
+  checkJsonPath: (path: string) => invoke<JsonCheck>("check_json_path", { path }),
+  searchJson: (content: string, query: string, caseSensitive: boolean, isRegex: boolean) =>
+    invoke<JsonSearchResult>("search_json", { content, query, caseSensitive, isRegex }),
+  // 干净且已保存的文档走这版：Rust 直接读盘，免大内容过 IPC
+  searchJsonPath: (path: string, query: string, caseSensitive: boolean, isRegex: boolean) =>
+    invoke<JsonSearchResult>("search_json_path", { path, query, caseSensitive, isRegex }),
   // ===== 行为日志 =====
   getLogInfo: () =>
     invoke<{ dir: string | null; today_file: string; keep_days: number; max_entries: number }>(

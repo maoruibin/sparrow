@@ -20,8 +20,8 @@
 - `src/App.tsx` ★ 主窗口全部逻辑（约 1500 行：Tab/文档状态/菜单/对话框/搜索/自动保存）
 - `src/components/MarkdownEditor.tsx` ★ CodeMirror 6 编辑器封装
 - `src/lib/tauri.ts` ★ invoke 封装：看这个文件就知道后端有哪些命令
-- `src-tauri/tauri.conf.json` ★ 应用配置（窗口 1100x760 / 文件关联 md+txt / asset 协议）
-- `src-tauri/src/lib.rs` ★ 全部约 38 个 tauri command（按 `// =====` 分节：文件 IO / 图床 S3 上传+images.json 注册表 / 行为日志 / 外部唤起与单实例转发 / macOS「打开方式」冷启动缓冲 / Cmd+P 路径解析+Spotlight / 工作区内容搜索）
+- `src-tauri/tauri.conf.json` ★ 应用配置（窗口 1100x760 / 文件关联 md+txt+json / asset 协议）
+- `src-tauri/src/lib.rs` ★ 全部约 42 个 tauri command（按 `// =====` 分节：文件 IO / JSON 工具（格式化/嗅探/带路径搜索，见 jsonfmt.rs + jsonsearch.rs）/ 图床 S3 上传+images.json 注册表 / 行为日志 / 外部唤起与单实例转发 / macOS「打开方式」冷启动缓冲 / Cmd+P 路径解析+Spotlight / 工作区内容搜索）
 - `src-tauri/src/logger.rs` 行为日志（~/.sparrow/logs/YYYY-MM-DD.jsonl，单文件 500 条裁 150，留 7 天，绝不 panic）
 - `docs/` 官网静态页（maoruibin.github.io/sparrow/，含二维码引流 Android 版）；`graft/` 代码知识图谱（gitignore，本地再生）
 
@@ -46,7 +46,11 @@ cd src-tauri && cargo check     # 后端快速检查（历次 commit 以此自�
 pnpm tauri build                # 打安装包（macOS 出 DMG / Windows 出 NSIS）
 ```
 
-## 4. 发版 / 分发
+## 4. 日常自用：直接挂 release 二进制（2026-12-10 咕咚拍板）
+
+咕咚日常自己用这个应用，**不装正式包、不挂 dev**：`pnpm tauri build --no-bundle` 出 release 二进制（增量 1~2 分钟），再 `nohup src-tauri/target/release/sparrow >/dev/null 2>&1 &` 挂起运行——脱离终端独立跑，改完代码重跑构建、重启二进制即可，想发版给用户才走完整 `pnpm tauri build`。注意：与 `/Applications/Sparrow.app` 及 dev 实例同 identifier 互斥（single-instance，谁后启动谁退出，dev 起不来先查正式版是否在后台跑）；三者共用 `~/.sparrow/` 设置与日志；Finder 文件关联只认已安装的正式包。
+
+## 5. 发版 / 分发
 
 - **主渠道：GitHub Releases**（github.com/maoruibin/sparrow）。推 `v*` tag 触发 `.github/workflows/release.yml`，三目标并行构建（mac-arm64 原生 / mac-x64 交叉编译 / windows-x64 NSIS），汇聚成同一份 Release 草稿；macOS 包无证书时自动 ad-hoc 签名兜底。
 - 推 tag 属外向操作，需咕咚明确要求后才 push；本地也可直接 `pnpm tauri build` 出 DMG 手工上传（1.0.7 即本机 aarch64 DMG）。
