@@ -1224,6 +1224,93 @@ thead .csv-rowno {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  position: relative;
+}
+
+/* 长文快速跳转：顶部/底部胶囊，滚动超过一屏才出现；中间槽即阅读进度 */
+.scroll-nav {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--ui-bg-menu);
+  border: 1px solid var(--ui-border);
+  border-radius: 999px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.1);
+  animation: scrollNavIn 0.16s ease-out;
+}
+
+.scroll-nav-btn {
+  width: 26px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ui-fg-weak);
+  cursor: pointer;
+  transition: color 0.12s ease, background-color 0.12s ease;
+}
+
+.scroll-nav-btn:hover:not(:disabled) {
+  color: var(--ui-fg);
+  background: var(--ui-hover);
+}
+
+.scroll-nav-btn:active:not(:disabled) {
+  background: var(--ui-active);
+}
+
+/* 已到顶/到底：置灰且不响应点击，避免无效操作 */
+.scroll-nav-btn:disabled {
+  color: var(--ui-fg-faint);
+  opacity: 0.38;
+  cursor: default;
+}
+
+/* 进度槽：一条竖线，thumb 的位置即阅读进度 */
+.scroll-nav-track {
+  position: relative;
+  width: 2px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--ui-border);
+  overflow: hidden;
+}
+
+.scroll-nav-thumb {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: 22%;
+  border-radius: 999px;
+  background: var(--ui-accent);
+  transition: top 0.12s linear;
+}
+
+@keyframes scrollNavIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-nav {
+    animation: none;
+  }
 }
 
 .tree-empty {

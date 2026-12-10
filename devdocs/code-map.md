@@ -15,6 +15,7 @@ src/                            前端（React）
 │   ├── QuickSwitcher.tsx       Cmd+P 万能打开
 │   ├── SearchPanel.tsx         工作区内容搜索（grep 式）
 │   ├── SettingsView.tsx        设置页（图床 / 日志入口）
+│   ├── ScrollToTop.tsx         长文快速跳转胶囊（到顶/到底 + 阅读进度槽，滚过一屏才淡入）
 │   └── WindowControls / ContextMenu / GoToLine / ContentWidthPicker / Dialog / Segmented / Toggle / Icon
 ├── lib/
 │   ├── tauri.ts                ★ invoke 封装：看这个文件就知道后端有哪些命令

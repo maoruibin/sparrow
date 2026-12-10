@@ -29,6 +29,7 @@ import QuickSwitcher from "./components/QuickSwitcher";
 import SearchPanel from "./components/SearchPanel";
 import GoToLine from "./components/GoToLine";
 import ContentWidthPicker from "./components/ContentWidthPicker";
+import ScrollToTop from "./components/ScrollToTop";
 import { isMac, isWindows, mod, modShift, basename, dirname } from "./lib/platform";
 import { languageNameForPath } from "./lib/editorLanguages";
 import "./App.css";
@@ -234,6 +235,8 @@ export default function App() {
   const toastTimer = useRef<number | null>(null);
 
   const contentScrollRef = useRef<HTMLDivElement>(null);
+  // 内容区根节点（长文回顶部按钮的定位锚点 / CSV 滚动区查询范围）
+  const contentMainRef = useRef<HTMLDivElement>(null);
   const splitPaneRef = useRef<HTMLDivElement>(null);
   const editorScrollerRef = useRef<HTMLDivElement | null>(null);
   const [editorScroller, setEditorScroller] = useState<HTMLDivElement | null>(null);
@@ -955,6 +958,32 @@ export default function App() {
     setEditorScroller(el);
   }, []);
 
+  /**
+   * 「回到顶部」当前应滚动哪个容器：
+   * - 编辑器各模式（纯文本编辑 / md 源码 / md 分栏左侧）→ CodeMirror 的 scrollDOM
+   * - md 阅读 / 纯文本阅读 / 分栏预览 → content-scroll
+   * - CSV 表格 → CsvTable 内部的滚动区（由 wrapper 查询）
+   * - 图片 / 占位页 → 无可滚动内容
+   */
+  const getActiveScroller = useCallback((): HTMLElement | null => {
+    if (!activeIdRef.current) return null;
+    const k = kindRef.current;
+    const m = modeRef.current;
+    if (k === "image" || k === "binary") return null;
+    // 编辑器可见的模式：纯文本始终编辑器；md 的 edit/split
+    const editorVisible = k === "text" ? m !== "read" : m === "edit" || m === "split";
+    if (editorVisible) {
+      return (editorScrollerRef.current ??
+        editorViewRef.current?.scrollDOM ??
+        null) as HTMLElement | null;
+    }
+    if (k === "text" && m === "read") {
+      // CSV 表格视图的滚动区在组件内部；限定在内容区内查找，避免多 Tab 时抓错
+      return contentMainRef.current?.querySelector<HTMLElement>(".csv-view .csv-scroll") ?? null;
+    }
+    return contentScrollRef.current;
+  }, []);
+
   /** 切换模式并记录当前阅读/编辑源码行号，便于切后保位 */
   const setDocMode = useCallback(
     (nextMode: Mode) => {
@@ -1410,6 +1439,17 @@ export default function App() {
       } else if (key === ",") {
         e.preventDefault();
         setShowSettings((s) => !s);
+      } else if (key === "arrowup" || key === "arrowdown") {
+        // ⌘↑ / ⌘↓：长文快速到顶/到底（覆盖阅读模式与纯文本阅读；编辑器内由本逻辑统一接管，
+        // 因为 CodeMirror 的 Mod-↑ 只跳到首行而不滚动整页，行为不一致）
+        const scroller = getActiveScroller();
+        if (!scroller) return;
+        e.preventDefault();
+        const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        scroller.scrollTo({
+          top: key === "arrowup" ? 0 : scroller.scrollHeight,
+          behavior: reduce ? "auto" : "smooth",
+        });
       } else if (key === "f" && e.shiftKey) {
         // ⇧⌘F 格式化 JSON（仅 JSON 文档生效）
         e.preventDefault();
@@ -1435,7 +1475,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [openFolder, pickFile, closeDoc, saveFile, saveAs, toggleSource, toggleSplit, toggleSidebar, newDoc, showQuickSwitcher, quickSwitcherPathOnly]);
+  }, [openFolder, pickFile, closeDoc, saveFile, saveAs, toggleSource, toggleSplit, toggleSidebar, newDoc, showQuickSwitcher, quickSwitcherPathOnly, getActiveScroller]);
 
   const copyFromEditor = useCallback(async () => {
     const view = editorViewRef.current;
@@ -1942,7 +1982,7 @@ export default function App() {
             </div>
           )}
 
-          <div className="content-main">
+          <div className="content-main" ref={contentMainRef}>
             {active ? (
               kind === "image" ? (
                 <ImageView path={currentPath!} />
@@ -1953,7 +1993,7 @@ export default function App() {
                   csvView && csvRows ? (
                     <CsvTable rows={csvRows} onCopy={(tsv, n) => void copyCsvRows(tsv, n)} />
                   ) : (
-                    <div className="content-scroll">
+                    <div className="content-scroll" ref={contentScrollRef}>
                       <pre ref={plainViewRef} className={`plain-view${settings.plainTextWrap ?? true ? "" : " nowrap"}`}>
                         {content}
                       </pre>
@@ -1965,6 +2005,7 @@ export default function App() {
                     theme={resolvedTheme}
                     language={editorLanguage}
                     editorRef={editorViewRef}
+                    onScroller={handleEditorScroller}
                     showLineNumbers={lineNumbersOn}
                     tabSize={tabSize}
                     wrap={editorWrapEffective}
@@ -2036,6 +2077,13 @@ export default function App() {
                 onOpenDir={() => void openFolder()}
                 recentFiles={settings.recentFiles ?? []}
                 onOpenRecent={(p) => void openRecent(p)}
+              />
+            )}
+            {/* 长文回顶部：滚动超过一屏才淡入，外圈是阅读进度 */}
+            {active && (
+              <ScrollToTop
+                getScroller={getActiveScroller}
+                resetKey={`${activeId ?? ""}|${kind}|${mode}`}
               />
             )}
           </div>

@@ -29,7 +29,9 @@ type IconName =
   | "compact"
   | "normal"
   | "wide"
-  | "format";
+  | "format"
+  | "arrowUp"
+  | "arrowDown";
 
 const PATHS: Record<IconName, string[]> = {
   folder: [
@@ -80,6 +82,8 @@ const PATHS: Record<IconName, string[]> = {
     "M6.2 2.8c-1.4 0-2 .8-2 1.9v1.4c0 .8-.6 1.5-1.7 1.5v.8c1.1 0 1.7.7 1.7 1.5v1.4c0 1.1.6 1.9 2 1.9",
     "M9.8 2.8c1.4 0 2 .8 2 1.9v1.4c0 .8.6 1.5 1.7 1.5v.8c-1.1 0-1.7.7-1.7 1.5v1.4c0 1.1-.6 1.9-2 1.9",
   ],
+  arrowUp: ["M8 12.8V3.6", "M4.2 7.4 8 3.6l3.8 3.8"],
+  arrowDown: ["M8 3.2v9.2", "M4.2 8.6 8 12.4l3.8-3.8"],
 };
 
 interface IconProps {
