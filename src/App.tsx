@@ -1515,11 +1515,8 @@ export default function App() {
         const scroller = getActiveScroller();
         if (!scroller) return;
         e.preventDefault();
-        const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        scroller.scrollTo({
-          top: key === "arrowup" ? 0 : scroller.scrollHeight,
-          behavior: reduce ? "auto" : "smooth",
-        });
+        // 瞬时到位：长文平滑滚动会一段一段跑、耗时数秒，不符合"到顶/到底"的预期
+        scroller.scrollTop = key === "arrowup" ? 0 : scroller.scrollHeight;
       } else if (key === "f" && e.shiftKey) {
         // ⇧⌘F 格式化 JSON（仅 JSON 文档生效）
         e.preventDefault();

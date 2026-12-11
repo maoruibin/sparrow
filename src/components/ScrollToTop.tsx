@@ -131,15 +131,15 @@ export default function ScrollToTop({ getScroller, resetKey }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetKey]);
 
+  /** 到顶/到底：瞬时跳转，不做平滑滚动。
+ *  长文（几 MB）的平滑滚动会一段一段地"跑"过去、耗时数秒且极耗性能，
+ *  用户要的是"立刻到位"。中间进度则交给进度槽按比例定位。 */
   const jump = (to: "top" | "bottom") => {
     const el = getScroller();
     if (!el) return;
-    // 尊重系统的「减少动态效果」设置
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    el.scrollTo({
-      top: to === "top" ? 0 : el.scrollHeight,
-      behavior: reduce ? "auto" : "smooth",
-    });
+    // 直接赋 scrollTop 而不用 scrollTo：CodeMirror 的滚动容器对程序化滚动
+    // 有过自己的一套补偿逻辑，直接赋值最干脆，也确保瞬时到位。
+    el.scrollTop = to === "top" ? 0 : el.scrollHeight;
   };
 
   /** 点击进度槽：按点击的纵向比例直接定位（等价于点滚动条，但热区宽得多） */
@@ -152,7 +152,7 @@ export default function ScrollToTop({ getScroller, resetKey }: Props) {
     // 键盘触发（detail === 0）没有坐标，退化为跳到中点
     const ratio =
       e.detail === 0 ? 0.5 : Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
-    el.scrollTo({ top: ratio * max, behavior: "auto" });
+    el.scrollTop = ratio * max;
   };
 
   if (!visible) return null;
