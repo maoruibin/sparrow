@@ -1452,6 +1452,30 @@ thead .csv-rowno {
   flex-shrink: 0;
 }
 
+/* 自动保存进行中：空心圈 + 缓慢呼吸，区别于"未保存"的实心点 */
+.tab-dot-saving {
+  background: transparent;
+  border: 1px solid var(--ui-accent);
+  animation: tabDotPulse 0.9s ease-in-out infinite;
+}
+
+@keyframes tabDotPulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-dot-saving {
+    animation: none;
+    opacity: 0.7;
+  }
+}
+
 .tab-close {
   width: 18px;
   height: 18px;

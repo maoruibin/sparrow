@@ -70,6 +70,19 @@ pub struct Settings {
     split_ratio: Option<f64>,
     #[serde(default)]
     plain_text_wrap: Option<bool>,
+    // 下面四项曾漏在结构体外，导致设置页改动存盘即丢（serde 静默忽略未知字段）
+    #[serde(default)]
+    line_numbers: Option<bool>,
+    #[serde(default)]
+    tab_size: Option<u32>,
+    #[serde(default)]
+    editor_wrap: Option<bool>,
+    #[serde(default)]
+    new_file_type: Option<String>,
+    #[serde(default)]
+    auto_save: Option<String>,
+    #[serde(default)]
+    auto_save_delay: Option<u32>,
     #[serde(default)]
     content_width: Option<String>,
     #[serde(default)]

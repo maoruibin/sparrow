@@ -32,10 +32,18 @@ export default function ScrollToTop({ getScroller, resetKey }: Props) {
 
   const rafRef = useRef<number | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
+  // 上一次读数（去重闸门，见 read() 注释）
+  const lastRef = useRef<{
+    visible: boolean;
+    progress: number;
+    atTop: boolean;
+    atBottom: boolean;
+  } | null>(null);
 
   useEffect(() => {
     cleanupRef.current?.();
     cleanupRef.current = null;
+    lastRef.current = null;
     setVisible(false);
     setProgress(0);
     setAtTop(true);
@@ -56,10 +64,33 @@ export default function ScrollToTop({ getScroller, resetKey }: Props) {
       const read = () => {
         const { scrollTop, scrollHeight, clientHeight } = el;
         const max = scrollHeight - clientHeight;
-        setVisible(scrollTop > SHOW_AFTER_PX);
-        setProgress(max > 0 ? Math.min(1, Math.max(0, scrollTop / max)) : 0);
-        setAtTop(scrollTop <= EDGE_PX);
-        setAtBottom(max > 0 ? scrollTop >= max - EDGE_PX : true);
+        // 去重闸门：值没变就不 setState。
+        // 压缩单行大文件（如 233KB 无换行的 JSON）在 CodeMirror 的 line-gap 虚拟化下，
+        // scrollHeight 会随测量反复微调；若每次都 setState，会形成
+        // ResizeObserver → setState → 重排 → ResizeObserver 的自激死循环（曾导致页面完全卡死）。
+        const nextProgress = max > 0 ? Math.min(1, Math.max(0, scrollTop / max)) : 0;
+        const nextVisible = scrollTop > SHOW_AFTER_PX;
+        const nextAtTop = scrollTop <= EDGE_PX;
+        const nextAtBottom = max > 0 ? scrollTop >= max - EDGE_PX : true;
+        if (lastRef.current === null) {
+          lastRef.current = { visible: nextVisible, progress: nextProgress, atTop: nextAtTop, atBottom: nextAtBottom };
+        } else {
+          const p = lastRef.current;
+          if (
+            p.visible === nextVisible &&
+            p.atTop === nextAtTop &&
+            p.atBottom === nextAtBottom &&
+            // 进度只在小数点后 3 位变化时才更新，进一步压掉亚像素抖动
+            Math.abs(p.progress - nextProgress) < 0.001
+          ) {
+            return;
+          }
+          lastRef.current = { visible: nextVisible, progress: nextProgress, atTop: nextAtTop, atBottom: nextAtBottom };
+        }
+        setVisible(nextVisible);
+        setProgress(nextProgress);
+        setAtTop(nextAtTop);
+        setAtBottom(nextAtBottom);
       };
 
       // rAF 合并：滚动事件高频，state 只在一帧内更新一次
@@ -73,8 +104,11 @@ export default function ScrollToTop({ getScroller, resetKey }: Props) {
 
       read();
       el.addEventListener("scroll", onScroll, { passive: true });
-      // 容器尺寸变化（切分栏比例、改窗口大小）会让 scrollHeight 变，重算一次
-      const ro = new ResizeObserver(onScroll);
+
+      // 尺寸变化只重算一次几何，且用 rAF 延后到布局稳定之后，
+      // 避免在 ResizeObserver 回调里同步触发新的布局（反馈环的经典成因）
+      const onResize = () => onScroll();
+      const ro = new ResizeObserver(onResize);
       ro.observe(el);
 
       cleanupRef.current = () => {

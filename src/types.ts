@@ -72,6 +72,10 @@ export interface Settings {
   tabSize?: number;
   /** 编辑器是否自动换行 */
   editorWrap?: boolean;
+  /** 自动保存：off 关闭（恢复"有改动就显示点"的传统语义）、afterDelay 停手 N 毫秒后保存（默认 1000） */
+  autoSave?: "off" | "afterDelay";
+  /** 自动保存延迟（毫秒，默认 1000） */
+  autoSaveDelay?: number;
   /** 内容区宽度模式：compact 紧凑、normal 正常、wide 宽屏 */
   contentWidth?: "compact" | "normal" | "wide";
   /** 新建文件默认类型 */

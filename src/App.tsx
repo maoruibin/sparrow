@@ -908,6 +908,76 @@ export default function App() {
     }
   }, [saveAs, updateActive, showToast]);
 
+  // ===== 自动保存（默认开启，停手 autoSaveDelay 毫秒后落盘）=====
+  // 语义对齐 VS Code files.autoSave=afterDelay，但默认是开的（if it can be saved, save it）。
+  // 只自动保存"已有落盘路径 + 有未保存改动"的文档；未命名新文档仍需手动另存（避免静默新建文件）。
+  const autoSaveTimerRef = useRef<number | null>(null);
+  const autoSaveSavingRef = useRef(false);
+  // 自动保存进行中的文档 id（tab 上显示"保存中"点）；失败集合用于显示告警色点
+  const [savingIds, setSavingIds] = useState<Set<string>>(new Set());
+  const saveFailedRef = useRef(false);
+
+  useEffect(() => {
+    if ((settings.autoSave ?? "afterDelay") === "off") return;
+    const delay = Math.max(200, settings.autoSaveDelay ?? 1000);
+    // 待保存集合：有路径且 dirty
+    const dirty = docs.filter((d) => d.path && d.dirty);
+    if (!dirty.length) return;
+
+    if (autoSaveTimerRef.current) window.clearTimeout(autoSaveTimerRef.current);
+    autoSaveTimerRef.current = window.setTimeout(() => {
+      autoSaveTimerRef.current = null;
+      if (autoSaveSavingRef.current) return;
+      autoSaveSavingRef.current = true;
+      // 快照当前待保存内容，保存期间继续编辑不会用旧内容覆盖新结果
+      const snapshot = docsRef.current.filter((d) => d.path && d.dirty);
+      setSavingIds(new Set(snapshot.map((d) => d.id)));
+      void (async () => {
+        for (const d of snapshot) {
+          const path = d.path as string;
+          try {
+            await api.writeTextFile(path, d.content);
+            // 仅当内容未被后续编辑改写时才清 dirty（对比引用，避免吞掉新改动）
+            setDocs((ds) =>
+              ds.map((x) => (x.id === d.id && x.content === d.content ? { ...x, dirty: false } : x))
+            );
+          } catch (e) {
+            // 自动保存失败：不弹 toast 刷屏，但要让用户有感知——
+            // 保留 dirty（tab 上的点继续显示），并在控制台留痕
+            console.error("自动保存失败", path, e);
+            saveFailedRef.current = true;
+          }
+        }
+        setSavingIds(new Set());
+        autoSaveSavingRef.current = false;
+        if (saveFailedRef.current) {
+          saveFailedRef.current = false;
+          showToast("自动保存失败，请手动 ⌘S");
+        }
+      })();
+    }, delay);
+    return () => {
+      if (autoSaveTimerRef.current) {
+        window.clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+    };
+  }, [docs, settings.autoSave, settings.autoSaveDelay]);
+
+  // 退出前尽力把未保存内容落盘（关窗口/Cmd+Q 也走这里）
+  useEffect(() => {
+    if ((settings.autoSave ?? "afterDelay") === "off") return;
+    const onBeforeUnload = () => {
+      for (const d of docsRef.current) {
+        if (d.path && d.dirty) {
+          void api.writeTextFile(d.path, d.content).catch(() => {});
+        }
+      }
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [settings.autoSave]);
+
   /** 一键格式化 JSON：Rust 流式实现（字面量保真），单事务全文替换（undo 一步还原） */
   const formatJsonDoc = useCallback(async () => {
     const view = editorViewRef.current;
@@ -1957,7 +2027,13 @@ export default function App() {
                     }}
                   >
                     <span className="tab-name">{d.name}</span>
-                    {d.dirty && <span className="tab-dot" />}
+                    {/* 未保存标记：自动保存开启时只在"保存中"短暂显示（打字不闪）；
+                        关闭自动保存时恢复传统语义——有改动就一直显示 */}
+                    {(settings.autoSave ?? "afterDelay") === "off"
+                      ? d.dirty && <span className="tab-dot" title="未保存" />
+                      : (d.dirty && savingIds.has(d.id)) && (
+                          <span className="tab-dot tab-dot-saving" title="保存中" />
+                        )}
                     <button
                       className="tab-close"
                       title="关闭"

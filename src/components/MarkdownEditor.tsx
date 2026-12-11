@@ -32,8 +32,13 @@ function foldMarkerDOM(open: boolean): HTMLElement {
 }
 
 /** JSON 折叠：gutter 箭头 + 键位。foldGutter 自带 codeFolding（光标移入折叠区自动展开）；
- * 折叠范围只对可视区行计算，超大文件也稳。 */
-function jsonFoldExtensions(): Extension[] {
+ * 折叠范围只对可视区行计算，超大文件也稳。
+ * 例外：压缩成单行的大文档（如 233KB 无换行 JSON）折叠无意义，且 Lezer 要解析整行，
+ * 跳过可省掉一次长任务（这也是曾引发页面卡死的高风险路径）。 */
+const SINGLE_LINE_FOLD_LIMIT = 100_000;
+
+function jsonFoldExtensions(doc: string): Extension[] {
+  if (!doc.includes("\n") && doc.length > SINGLE_LINE_FOLD_LIMIT) return [];
   return [foldGutter({ markerDOM: foldMarkerDOM }), keymap.of(foldKeymap)];
 }
 
@@ -106,7 +111,7 @@ export default function MarkdownEditor({
         // 语言 +（仅 JSON 的）折叠 gutter 同一个 Compartment，语言切换时一起换
         langComp.current.of([
           resolveLanguageExtension(language),
-          ...(language === "json" ? jsonFoldExtensions() : []),
+          ...(language === "json" ? jsonFoldExtensions(valueRef.current) : []),
         ]),
         // 自绘查找面板的命中高亮：CM 内置高亮只在自己面板打开时才画，这里补上（只画可视区）
         searchMatchHighlighter,
@@ -176,7 +181,7 @@ export default function MarkdownEditor({
     viewRef.current?.dispatch({
       effects: langComp.current.reconfigure([
         resolveLanguageExtension(language),
-        ...(language === "json" ? jsonFoldExtensions() : []),
+        ...(language === "json" ? jsonFoldExtensions(valueRef.current) : []),
       ]),
     });
   }, [language]);

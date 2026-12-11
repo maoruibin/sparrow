@@ -1,6 +1,6 @@
 [package]
 name = "sparrow"
-version = "1.0.10"
+version = "1.0.11"
 description = "麻雀 Sparrow：麻雀虽小，五脏俱全的本地 Markdown 编辑器"
 authors = ["gudong"]
 edition = "2021"

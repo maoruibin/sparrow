@@ -14,6 +14,7 @@ type OpenMode = "read" | "split" | "edit";
 type NewType = "md" | "txt";
 type TabSize = "2" | "4";
 type ContentWidth = "compact" | "normal" | "wide";
+type AutoSaveDelay = "500" | "1000" | "3000";
 
 const NAV: { id: Section; label: string }[] = [
   { id: "general", label: "通用" },
@@ -106,6 +107,7 @@ export default function SettingsView({
   const tabSize: number = settings.tabSize ?? 4;
   const tabSizeValue: TabSize = tabSize === 2 ? "2" : "4";
   const editorWrap = settings.editorWrap ?? true;
+  const autoSaveDelay = settings.autoSaveDelay ?? 1000;
   const contentWidth: ContentWidth = settings.contentWidth ?? "normal";
   const plainTextWrap = settings.plainTextWrap ?? true;
   const newFileType: NewType = settings.newFileType ?? "md";
@@ -321,6 +323,28 @@ export default function SettingsView({
             <Row title="自动换行" desc="超出窗口宽度时自动折行（关闭则横向滚动）">
               <Toggle checked={editorWrap} onChange={(v) => onChange({ editorWrap: v })} />
             </Row>
+            <Row
+              title="自动保存"
+              desc="停止输入 1 秒后自动写入磁盘（默认开启）。关闭后需手动 ⌘S，标签上的圆点会一直提示未保存"
+            >
+              <Toggle
+                checked={(settings.autoSave ?? "afterDelay") !== "off"}
+                onChange={(v) => onChange({ autoSave: v ? "afterDelay" : "off" })}
+              />
+            </Row>
+            {(settings.autoSave ?? "afterDelay") !== "off" && (
+              <Row title="自动保存延迟" desc="停止输入多久后保存">
+                <Segmented<AutoSaveDelay>
+                  value={String(autoSaveDelay) as AutoSaveDelay}
+                  onChange={(v) => onChange({ autoSaveDelay: Number(v) })}
+                  options={[
+                    { value: "500", label: "0.5 秒" },
+                    { value: "1000", label: "1 秒" },
+                    { value: "3000", label: "3 秒" },
+                  ]}
+                />
+              </Row>
+            )}
             <Row title="内容宽度" desc="宽屏模式会尽量占满可用空间，适合长代码；窄屏模式保持居中窄栏">
               <Segmented<ContentWidth>
                 value={contentWidth}
