@@ -20,12 +20,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Apple Silicon 原生构建（macos-14 = M 系列芯片）
-          - platform: macos-14
+          # Apple Silicon 原生构建（macos-15 = M 系列芯片；macos-14 于 2026 年底退役，
+          # 原先会以 "configuration 'macos-14-arm64-us-default' is not supported" 秒挂）
+          - platform: macos-15
             target: aarch64-apple-darwin
             label: mac-arm64
-          # Intel 交叉编译（macos-13 runner 稀缺排队过久，改在 arm 机交叉编 x86_64）
-          - platform: macos-14
+          # Intel 交叉编译（Intel runner 稀缺排队过久，仍改在 arm 机交叉编 x86_64）
+          - platform: macos-15
             target: x86_64-apple-darwin
             label: mac-x64
           # Windows x64（NSIS 安装包，免管理员）
