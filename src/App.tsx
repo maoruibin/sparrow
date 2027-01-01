@@ -314,8 +314,10 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     api.getSettings().then(async (s) => {
-      if (cancelled) return;
+      // 无论 cancelled 都先落 settings 并标记就绪（放行冷启动 drain 门控）
       setSettings(s);
+      setSettingsLoaded(true);
+      if (cancelled) return;
       setTheme(s.theme ?? "system");
       if (typeof s.splitRatio === "number" && s.splitRatio >= 0.25 && s.splitRatio <= 0.75) {
         setSplitRatio(s.splitRatio);
@@ -365,12 +367,20 @@ export default function App() {
             }),
             ...otherDocs,
           ];
-          setDocs(restored);
+          // 函数式合并而非整体覆盖：冷启动「打开方式」传来的文件可能在恢复
+          // 读取期间已 openPath 加入 docs，快照覆盖会把它冲掉（表现为双击
+          // 文件启动后没打开）。恢复的同路径以重读内容为准，冷启动新开的保留。
+          const restoredPaths = new Set(restored.map((d) => d.path));
+          setDocs((prev) => [
+            ...restored,
+            ...prev.filter((d) => d.path && !restoredPaths.has(d.path)),
+          ]);
           const ap =
             s.activePath && restored.some((d) => d.path === s.activePath)
               ? s.activePath
               : restored[0]?.id ?? null;
-          setActiveId(ap);
+          // 若冷启动文件已抢先激活，保留它，不强制跳回恢复会话的 tab
+          setActiveId((prev) => prev ?? ap);
         } catch {
           /* 忽略 */
         }
@@ -696,13 +706,19 @@ export default function App() {
           isJson: !isBinary && k === "text" && isJsonExt(path) ? true : undefined,
           hugeSingleLine: !isBinary && k === "text" ? isHugeSingleLine(text) : undefined,
         };
-        const nextDocs = [...docsRef.current, doc];
-        setDocs(nextDocs);
+        // 函数式更新：启动期冷启动打开可能与「会话恢复 setDocs(restored)」并发，
+        // 快照式覆盖会互相冲掉对方刚加的文档；基于 prev 合并才安全。
+        // persist 放在 updater 内基于同一份 next，保证落盘与展示一致
+        // （updater 仅启动竞态窗口内可能重复执行，persist 幂等无害）。
+        setDocs((prev) => {
+          const next = [...prev.filter((d) => d.path !== path), doc];
+          persistDocs(next, activate ? doc.id : activeIdRef.current);
+          return next;
+        });
         if (activate) {
           setActiveId(doc.id);
           setTitle(doc.name);
         }
-        persistDocs(nextDocs, activate ? doc.id : activeIdRef.current);
         addRecent(path);
       } catch (e) {
         console.error("打开失败", e);
@@ -1371,6 +1387,33 @@ export default function App() {
   }, []);
 
   // 外部唤起：Finder 右键「新建」(new-file-request) / 双击文件 (open-file-request)
+  // 本 effect 依赖必须保持稳定，否则启动期 openPath 身份变化（settings 载入后
+  // addRecent 重建）触发重跑：旧实例无条件 drain 吃掉冷启动暂存文件却被
+  // cancelled 丢弃，新实例再 drain 已是空 → 双击文件启动后静默丢失。
+  // 因此用 ref 转发回调 + drainedRef 保证 drain 全局只执行一次。
+  const openPathRef = useRef(openPath);
+  openPathRef.current = openPath;
+  const drainedRef = useRef(false);
+  // drain 前等 settings 就绪：openPath 的 persistDocs 会全量写 config.json，
+  // 若在 getSettings 返回前执行会把未加载的默认设置覆盖落盘。
+  // 用「settingsLoaded → 渲染提交后放行」的方式，保证放行时 openPathRef
+  // 已指向携带最新设置（addRecent 的 recentFiles）的实例。
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const settingsReadyResolveRef = useRef<(() => void) | null>(null);
+  // useState 惰性初始化：Promise 及其 resolve 只创建一次。
+  // 不能用 useRef(new Promise(...))——初始化器每次渲染都会求值，
+  // resolve 引用会被后续渲染创建的一次性 Promise 覆盖，真正的 promise 永远挂起。
+  const [settingsReady] = useState<Promise<void>>(() => {
+    let resolve!: () => void;
+    const p = new Promise<void>((r) => {
+      resolve = r;
+    });
+    settingsReadyResolveRef.current = resolve;
+    return p;
+  });
+  useEffect(() => {
+    if (settingsLoaded) settingsReadyResolveRef.current?.();
+  }, [settingsLoaded]);
   useEffect(() => {
     let un1: (() => void) | undefined;
     let un2: (() => void) | undefined;
@@ -1380,20 +1423,22 @@ export default function App() {
         const { kind, dir } = e.payload;
         try {
           const p = await api.newFileInDir(dir, kind);
-          await openPath(p);
+          await openPathRef.current(p);
         } catch (err) {
           console.error("新建失败", err);
           showToast("新建文件失败");
         }
       });
       un2 = await listen<string>("open-file-request", (e) => {
-        void openPath(e.payload);
+        void openPathRef.current(e.payload);
       });
-      // 冷启动缓冲：监听注册后，取出启动期间暂存的待打开文件（macOS「打开方式」唤起）。
-      // 待开文件只属于 main——新窗口不 drain，避免抢走 main 的冷启动文件。
-      const pending = isMain ? await api.drainPendingOpenFile() : null;
-      if (!cancelled && pending) {
-        void openPath(pending);
+      // 冷启动缓冲：监听注册后 drain 一次，取出启动期间暂存的待打开文件
+      // （macOS「打开方式」/ 双击唤起）。待开文件只属于 main——新窗口不 drain。
+      if (isMain && !drainedRef.current) {
+        drainedRef.current = true;
+        await settingsReady;
+        const pending = await api.drainPendingOpenFile();
+        for (const p of pending) void openPathRef.current(p);
       }
       if (cancelled) {
         un1?.();
@@ -1405,7 +1450,8 @@ export default function App() {
       un1?.();
       un2?.();
     };
-  }, [openPath, showToast]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showToast]);
 
   // Tab 路径集合变化 → 全量上报监听列表（只监听可编辑的 md/text）。
   // 依赖路径串而非 docs 数组：否则每敲一键都会全量重建 Rust 侧文件监听器。

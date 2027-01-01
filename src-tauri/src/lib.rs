@@ -1099,13 +1099,20 @@ fn uninstall_new_file_services() -> Result<(), String> {
 
 // ===== macOS「打开方式」/ 双击文件：冷启动缓冲 =====
 // macOS 经 Apple Event（RunEvent::Opened）传文件路径，不是 argv。
-// 该事件可能在前端 listen() 注册完成前就触发，因此先暂存，前端启动后 drain。
+// 该事件可能在 AppKit finishLaunching 阶段就同步到达（早于 RunEvent::Ready 与前端
+// 加载，见 tao#1235），此时 emit_to 会丢进未就绪的 webview，因此先入队暂存，
+// 前端启动后 drain 取走；运行中（前端已监听）emit 直达，入队只是留痕。
+// 注意：不能只存最后一个——Finder 多选打开会一次传多个 URL。
 #[derive(Default)]
-struct PendingOpenFile(std::sync::Mutex<Option<String>>);
+struct PendingOpenFile(std::sync::Mutex<Vec<String>>);
 
 #[tauri::command]
-fn drain_pending_open_file(state: tauri::State<PendingOpenFile>) -> Option<String> {
-    state.0.lock().ok().and_then(|mut g| g.take())
+fn drain_pending_open_file(state: tauri::State<PendingOpenFile>) -> Vec<String> {
+    state
+        .0
+        .lock()
+        .map(|mut g| std::mem::take(&mut *g))
+        .unwrap_or_default()
 }
 
 // ===== 文件监听：已打开文件被外部修改时通知前端 =====
@@ -1494,11 +1501,14 @@ pub fn run() {    let mut builder = tauri::Builder::default()
                 for u in urls {
                     if let Ok(p) = u.to_file_path() {
                         let s = p.to_string_lossy().to_string();
+                        // 入队暂存（防冷启动丢事件）；前端 drain 一次取走全部
                         if let Some(state) = app_handle.try_state::<PendingOpenFile>() {
                             if let Ok(mut g) = state.0.lock() {
-                                *g = Some(s.clone());
+                                g.push(s.clone());
                             }
                         }
+                        // 同时 emit：运行中前端已监听直达；冷启动时 webview 未就绪
+                        // 会丢，由 drain 兜底。前端 openPath 有同路径去重，不会重复开。
                         let _ = app_handle.emit_to(&target, "open-file-request", s);
                     }
                 }

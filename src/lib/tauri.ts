@@ -66,7 +66,7 @@ export const api = {
     invoke<void>("install_new_file_services", { types }),
   uninstallNewFileServices: () => invoke<void>("uninstall_new_file_services"),
   // macOS「打开方式」冷启动缓冲：取出（并清空）启动期间暂存的待打开文件路径
-  drainPendingOpenFile: () => invoke<string | null>("drain_pending_open_file"),
+  drainPendingOpenFile: () => invoke<string[]>("drain_pending_open_file"),
   // 外部修改监听：全量替换已打开文件列表，变化时后端 emit "file-changed"
   watchFiles: (paths: string[]) => invoke<void>("watch_files", { paths }),
   // ===== JSON 工具（Rust 侧流式实现，不建值树，字面量保真）=====
