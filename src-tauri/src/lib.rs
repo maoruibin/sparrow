@@ -1108,6 +1108,29 @@ fn drain_pending_open_file(state: tauri::State<PendingOpenFile>) -> Option<Strin
     state.0.lock().ok().and_then(|mut g| g.take())
 }
 
+/// Windows/Linux 冷启动双击关联文件：文件路径在进程启动参数 argv 里。
+/// 单实例插件只在「已有实例在运行」时回调，冷启动不会触发，
+/// 所以启动时先把 argv 里的裸文件路径暂存进 PendingOpenFile，等前端启动完成后 drain 打开。
+#[cfg(desktop)]
+fn buffer_initial_open_file(app: &tauri::App) {
+    use tauri::Manager;
+    let Some(state) = app.try_state::<PendingOpenFile>() else {
+        return;
+    };
+    let Ok(mut pending) = state.0.lock() else {
+        return;
+    };
+    for arg in std::env::args().skip(1) {
+        if arg.starts_with('-') {
+            continue;
+        }
+        if std::path::Path::new(&arg).is_file() {
+            *pending = Some(arg);
+            break;
+        }
+    }
+}
+
 // ===== 文件监听：已打开文件被外部修改时通知前端 =====
 // 每次调用 watch_files 整体替换监听列表（前端在 Tab 集合变化时全量上报）。
 // 监听事件只做通知，不做去重/防抖——前端重读后与现有内容比对，相同则忽略，
@@ -1385,9 +1408,11 @@ fn search_workspace_content(root: String, query: String) -> Vec<ContentHit> {
 pub fn run() {    let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .setup(|_app| {
+        .setup(|app| {
             migrate_legacy_data();
             logger::log_app_start(cfg!(debug_assertions), 0);
+            #[cfg(desktop)]
+            buffer_initial_open_file(app);
             Ok(())
         });
 
