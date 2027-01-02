@@ -108,7 +108,15 @@ md.renderer.rules.image = (tokens, idx, options, env: MarkdownEnv, self) => {
   const src = token.attrGet("src") || "";
   if (src) token.attrSet("data-orig", src);
   if (src && !/^(https?:|data:)/.test(src)) {
-    const abs = resolveImagePath(src, env.fileDir);
+    // markdown-it 会把链接里的中文、空格等做 percent 编码，先解码还原真实路径；
+    // 否则 convertFileSrc 会再编码一次，asset 协议按字面 %XX 找不到文件
+    let rawSrc = src;
+    try {
+      rawSrc = decodeURIComponent(src);
+    } catch {
+      /* 非法编码保留原值 */
+    }
+    const abs = resolveImagePath(rawSrc, env.fileDir);
     if (abs) {
       token.attrSet("src", convertFileSrc(abs));
     }

@@ -213,6 +213,7 @@ async function relocateTempImages(content: string, targetDir: string): Promise<s
 
 export default function App() {
   const [settings, setSettings] = useState<Settings>({ recentFiles: [] });
+  const [booted, setBooted] = useState(false);
   const [docs, setDocs] = useState<OpenDoc[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [root, setRoot] = useState<FileEntry | null>(null);
@@ -384,6 +385,8 @@ export default function App() {
           /* 目录可能已删除/移动，忽略 */
         }
       }
+    }).finally(() => {
+      if (!cancelled) setBooted(true);
     });
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     setSystemDark(mq.matches);
@@ -1389,12 +1392,6 @@ export default function App() {
       un2 = await listen<string>("open-file-request", (e) => {
         void openPath(e.payload);
       });
-      // 冷启动缓冲：监听注册后，取出启动期间暂存的待打开文件（macOS「打开方式」唤起）。
-      // 待开文件只属于 main——新窗口不 drain，避免抢走 main 的冷启动文件。
-      const pending = isMain ? await api.drainPendingOpenFile() : null;
-      if (!cancelled && pending) {
-        void openPath(pending);
-      }
       if (cancelled) {
         un1?.();
         un2?.();
@@ -1406,6 +1403,22 @@ export default function App() {
       un2?.();
     };
   }, [openPath, showToast]);
+
+  // 冷启动缓冲：双击关联文件（Windows argv / macOS「打开方式」）在启动期间暂存的待打开文件。
+  // 等上次会话 Tab 恢复完成（booted）后再取，避免被恢复流程的 setDocs 覆盖；只属于 main 窗口。
+  useEffect(() => {
+    if (!booted || !isMain) return;
+    let cancelled = false;
+    (async () => {
+      const pending = await api.drainPendingOpenFile();
+      if (!cancelled && pending) {
+        void openPath(pending);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [booted, openPath]);
 
   // Tab 路径集合变化 → 全量上报监听列表（只监听可编辑的 md/text）。
   // 依赖路径串而非 docs 数组：否则每敲一键都会全量重建 Rust 侧文件监听器。
